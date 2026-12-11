@@ -19,3 +19,6 @@ gsc_key.json
 # OS / editor
 .DS_Store
 *.log
+
+# Internal planning docs (not published)
+docs/private/
