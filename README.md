@@ -11,6 +11,16 @@ the peer's TLS uses the hybrid post-quantum key exchange X25519MLKEM768.
 Entry for the [Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.com/)
 (Cognizant, MIT NANDA, Mozilla, AWS), track 2: technology components, topic "identity and trust".
 
+
+## Live demo
+
+- Buyer site (start here, press **Ask the suppliers**): https://pqtrust.hero-apps.com/
+- Check any agent site: https://pqtrust.hero-apps.com/check.html
+- Suppliers: https://pqtrust-isla.vercel.app/ (verified), https://pqtrust-quick.vercel.app/ (tampered, refused), https://pqtrust-oldmill.vercel.app/ (classical only, refused)
+- Readiness checker API: https://pqcheck-18730137778.us-central1.run.app/check?url=https://cloudflare.com/ (MCP: `POST /mcp`)
+
+Demo cards are valid until 2027-02-01.
+
 ## Why
 
 Agents on the open agentic web fetch and run other sites' agent networks. The identities they
