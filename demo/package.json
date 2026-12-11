@@ -1,0 +1,28 @@
+{
+  "name": "@pq-agent-trust/demo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Demo: a cacao buyer agent that verifies post-quantum signed agent cards before it talks to supplier agents.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "keys": "node scripts/make-card.mjs --keys-only",
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs",
+    "dev": "node scripts/build.mjs && node scripts/serve.mjs",
+    "headless": "node scripts/headless-run.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@pq-agent-trust/core": "0.1.0",
+    "@noble/hashes": "2.5.0",
+    "@pq-agent-trust/web": "0.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "puppeteer-core": "26.1.0"
+  }
+}

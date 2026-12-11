@@ -1,0 +1,111 @@
+{
+  "brand": "Cayo Lumen Chocolate Workshop Assistant",
+  "networks": [
+    {
+      "name": "cayo_cacao_buyer",
+      "front_man": "buying_assistant",
+      "hocon": "./cayo_cacao_buyer.network.json",
+      "description": "Get delivery quotes for 100% cacao paste. Each supplier is contacted only after you allow it and its post-quantum signed agent card verifies.",
+      "tags": [
+        "agentified-website",
+        "post-quantum",
+        "agent-trust"
+      ],
+      "sample_queries": [
+        "What do you buy, and which suppliers can you ask?",
+        "Get me quotes for 12 kg of cacao paste delivered to Cayo Lumen.",
+        "Why was a supplier refused?",
+        "Pay the cheapest supplier with my card."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "http://127.0.0.1:8081",
+    "http://127.0.0.1:8082",
+    "http://127.0.0.1:8083"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only the three supplier sites in allowed_peers, after the visitor agrees and the supplier's PQ Agent Card verifies."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "cayo_cacao_buyer",
+    "front_man": "buying_assistant",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#3b2418"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "cayo_cacao_buyer",
+        "front_man": "buying_assistant",
+        "aliases": [
+          "cayo_cacao_buyer",
+          "buying_assistant"
+        ],
+        "url": "cayo_cacao_buyer"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_order_brief",
+      "get_trust_log"
+    ]
+  },
+  "pq_trust": {
+    "version": 1,
+    "card": "./.well-known/pq-agent-card.json",
+    "policy": {
+      "require": "pq-hybrid",
+      "on_missing_card": "refuse",
+      "reverify": "every-call"
+    },
+    "peers": {
+      "127.0.0.1:8081": {
+        "label": "Isla Cacao Cooperative",
+        "card": "http://127.0.0.1:8081/.well-known/pq-agent-card.json",
+        "kids": [],
+        "networks": ["isla_cacao_supplier"]
+      },
+      "127.0.0.1:8082": {
+        "label": "Quick Cacao Traders",
+        "card": "http://127.0.0.1:8082/.well-known/pq-agent-card.json",
+        "kids": [],
+        "networks": ["quick_cacao_supplier"]
+      },
+      "127.0.0.1:8083": {
+        "label": "Old Mill Cacao",
+        "card": "http://127.0.0.1:8083/.well-known/pq-agent-card.json",
+        "kids": [],
+        "networks": ["old_mill_cacao_supplier"]
+      }
+    }
+  }
+}

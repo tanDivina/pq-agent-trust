@@ -1,0 +1,8 @@
+# Secret signing keys. Never commit them.
+.keys/
+*.key.json
+# Build output (cards are signed at build time).
+dist/
+node_modules/
+.env*
+.headless/

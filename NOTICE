@@ -1,0 +1,14 @@
+PQ Agent Trust
+Copyright 2026 the PQ Agent Trust authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository includes third-party software:
+
+- demo/vendor/agentify-website/ and each demo site's runtime/ folder: the agentify-website
+  skill and nsDeploy reference runtime from github.com/cognizant-ai-labs/agentic-web
+  (commit a83e23a), Apache License 2.0, copied unchanged.
+
+Bundled at build time (not stored in this repository):
+
+- @noble/post-quantum, @noble/curves, @noble/hashes by Paul Miller, MIT License.

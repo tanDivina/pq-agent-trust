@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build output (rebuild with: npm run build)
+dist/
+checker/bin/
+checker/pqcheck
+demo/.headless/
+
+# Keys and secrets: never commit
+.keys/
+*.key.json
+*.pem
+*.key
+gsc_key.json
+.env*
+!.env.example
+
+# OS / editor
+.DS_Store
+*.log

@@ -1,0 +1,12 @@
+*.py
+*.sh
+*.command
+*.bat
+.env*
+.keys/
+*.key.json
+scripts/
+test/
+vendor/
+src/
+node_modules/

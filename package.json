@@ -1,0 +1,29 @@
+{
+  "name": "pq-agent-trust",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Post-quantum trust layer for the agentic web: hybrid Ed25519 + ML-DSA-65 signed agent cards, verifier and readiness checker.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "demo"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build:web && npm run build:demo && npm run build:checker",
+    "build:web": "npm run build -w @pq-agent-trust/web",
+    "build:demo": "npm run build -w @pq-agent-trust/demo",
+    "build:checker": "cd checker && go build -o bin/pqcheck ./cmd/pqcheck",
+    "test": "npm run test:node && npm run test:go",
+    "test:node": "npm test --workspaces --if-present",
+    "test:go": "cd checker && gofmt -l . | (! grep .) && go vet ./... && go test -count=1 ./...",
+    "test:offline": "npm run test:node && cd checker && PQCHECK_OFFLINE=1 go test -short -count=1 ./...",
+    "test:browser": "npm run test:browser -w @pq-agent-trust/web && npm run headless -w @pq-agent-trust/demo",
+    "e2e": "node scripts/e2e.mjs",
+    "start:checker": "cd checker && PORT=8090 go run ./cmd/pqcheck serve",
+    "start:demo": "npm run dev -w @pq-agent-trust/demo"
+  }
+}

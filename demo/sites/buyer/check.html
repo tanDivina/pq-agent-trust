@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Check any agent | PQ Agent Trust demo</title>
+  <meta name="description" content="Paste an agent website's URL: verify its post-quantum signed agent card in your browser and check whether its TLS uses a post-quantum key exchange.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/base.css">
+  <script type="module" src="js/check-page.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="wordmark" href="./">Cayo Lumen Chocolate Workshop</a>
+      <nav aria-label="Main">
+        <a href="./#demo">Trust demo</a>
+        <a href="check.html" aria-current="page">Check any agent</a>
+        <a href="./#assistant">Assistant</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="hero hero-small">
+      <p class="eyebrow">PQ Agent Trust</p>
+      <h1>Check any agent</h1>
+      <p class="lede">Paste an agent website or a network URL. This page fetches its PQ Agent Card and verifies it in your browser, then asks the readiness checker whether the site's TLS already uses a post-quantum key exchange (X25519MLKEM768).</p>
+    </section>
+
+    <form id="check-form" class="panel check-form">
+      <label class="wide">Agent site or network URL
+        <input id="check-url" type="text" inputmode="url" autocomplete="url" placeholder="https://agent.example/ or https://agent.example/network_name" required>
+      </label>
+      <label>Policy
+        <select id="check-policy">
+          <option value="pq-hybrid" selected>Require post-quantum</option>
+          <option value="classical-ok">Allow classical with a warning</option>
+        </select>
+      </label>
+      <label class="wide">Readiness checker
+        <input id="check-checker" type="url" placeholder="https://checker.example/check">
+      </label>
+      <button type="submit">Check</button>
+      <div class="quick"><span class="muted small">Demo suppliers:</span> <span id="quick-targets"></span></div>
+      <p class="small muted">The card check needs the site to allow cross-origin reads (CORS) of its card and manifest, as the open agentic web spec asks. The checker blocks private and local addresses, so it cannot test the local demo sites.</p>
+    </form>
+    <p id="check-status" role="status" class="status-line"></p>
+
+    <section class="grid-2">
+      <div class="panel">
+        <h2>Agent card</h2>
+        <div id="card-result"><p class="muted">No check yet.</p></div>
+      </div>
+      <div class="panel">
+        <h2>Transport (TLS)</h2>
+        <div id="tls-result"><p class="muted">No check yet.</p></div>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Trace</h2>
+      <div id="trace" class="trace" tabindex="0" aria-label="Trace of verification steps"></div>
+    </section>
+  </main>
+  <footer class="footer">
+    <div class="wrap"><p>PQ Agent Trust, open source under Apache-2.0. Results are live: nothing on this page is precomputed.</p></div>
+  </footer>
+</body>
+</html>

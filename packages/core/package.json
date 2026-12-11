@@ -1,0 +1,25 @@
+{
+  "name": "@pq-agent-trust/core",
+  "version": "0.1.0",
+  "description": "Hybrid Ed25519 + ML-DSA-65 (FIPS 204) signed agent cards with RFC 8785 JCS canonicalization. Pure JS, works in browsers and Node 22.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./canonicalize": "./src/canonicalize.js"
+  },
+  "files": ["src", "README.md"],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
+    "@noble/post-quantum": "0.8.0"
+  }
+}

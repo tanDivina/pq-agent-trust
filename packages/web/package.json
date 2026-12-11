@@ -1,0 +1,44 @@
+{
+  "name": "@pq-agent-trust/web",
+  "version": "0.1.0",
+  "description": "Drop-in <pq-agent-badge> web component and peer verifier for hybrid Ed25519 + ML-DSA-65 signed agent cards. Runs in the browser, no framework.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./src/index.js",
+  "browser": "./dist/pq-agent-trust.js",
+  "exports": {
+    ".": {
+      "source": "./src/index.js",
+      "browser": "./dist/pq-agent-trust.js",
+      "default": "./src/index.js"
+    },
+    "./verify": "./src/verify.js",
+    "./consent": "./src/consent.js",
+    "./dist/*": "./dist/*"
+  },
+  "files": [
+    "src",
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": [
+    "./src/index.js",
+    "./src/badge.js",
+    "./dist/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test \"test/*.test.js\"",
+    "test:browser": "node test/browser-smoke.mjs"
+  },
+  "dependencies": {
+    "@pq-agent-trust/core": "0.1.0",
+    "@noble/hashes": "2.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
