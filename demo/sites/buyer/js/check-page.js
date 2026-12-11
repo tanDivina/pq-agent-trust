@@ -101,10 +101,15 @@ async function check(event) {
   tlsBox.replaceChildren(el("p", { class: "muted", text: checker ? "Asking the readiness checker..." : "No checker URL set." }));
 
   trace.add({ actor: "Checker page", status: "info", title: `Target ${target.siteBase}`, detail: target.networkName ? `Network ${target.networkName}.` : "All networks on the card." });
+  // Key pins: the demo suppliers' kids as this site's buyer pins them; other hosts are unpinned,
+  // so a valid card there is a warning, not a pass.
+  const pins = ((await loadConfig()).pins || {})[target.host] || [];
+  trace.add({ actor: "Checker page", status: "info", title: pins.length ? `Pinned key for ${target.host}` : `No pinned key for ${target.host}`, detail: pins.length ? `Expecting kid ${pins[0].slice(0, 10)}... (pinned by this site's buyer agent).` : "A valid card can only be shown as a warning without a pin." });
   const cardJob = verifyPeer({
     host: target.host,
     siteBase: target.siteBase,
     networkName: target.networkName,
+    pinnedKids: pins,
     policy: { require: policySelect.value, on_missing_card: "refuse" },
     onStep: (c) => trace.add({ actor: "Verifier", status: c.ok ? "ok" : "bad", title: `${c.name}: ${c.ok ? "pass" : "fail"}`, detail: c.detail || "" }),
   }).then((verdict) => {

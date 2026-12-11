@@ -7,7 +7,7 @@
 //   - card discovery through the manifest's pq_trust.card pointer when a site base is known
 //   - fetchPublic (offers, manifests) and fetchReadiness (check page) helpers
 //
-// verifyPeer({ host, cardUrl?, networkName?, siteBase?, policy, pinnedKids?, now?, checker?, fetchImpl?, onStep? })
+// verifyPeer({ host, cardUrl?, networkName?, siteBase?, policy, pinnedKids?, pinStore?, now?, checker?, fetchImpl?, onStep? })
 //   -> Promise<PeerVerdict>   (shape: packages/web README, SPEC.md contract notes "web")
 
 import { verifyPeer as webVerifyPeer, sha256Hex as webSha256Hex, CARD_PATH as WEB_CARD_PATH } from "@pq-agent-trust/web/verify";
@@ -99,6 +99,7 @@ export async function verifyPeer({
   siteBase,
   policy = DEFAULT_POLICY,
   pinnedKids = [],
+  pinStore,
   now,
   checker,
   fetchImpl = globalThis.fetch,
@@ -118,6 +119,7 @@ export async function verifyPeer({
       cardUrl: url,
       networks: networkName ? [networkName] : undefined,
       kids: Array.isArray(pinnedKids) ? pinnedKids.filter(Boolean) : [],
+      pinStore,
       policy: effective,
       checker,
       now,

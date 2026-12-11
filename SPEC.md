@@ -103,3 +103,21 @@ Crypto library: audited/open-source pure JS (e.g. @noble/post-quantum + @noble/c
     discovery, fetchImpl, onStep) and add the trace and trust log. Check names are packages/web's (origin,
     manifest-sha256, network-sha256, ...). The demo bundle resolves packages/web via its "source" export condition
     so packages/core is bundled once.
+- review fixes (Dec 10 2026, details in packages/core/README.md and packages/web/README.md):
+  - Signed documents carry a string "type" (signCard adds "pq-agent-card/v1" when absent). Signatures are
+    domain-separated: Ed25519 signs UTF-8(type) || 0x00 || signingInput, ML-DSA-65 signs signingInput with
+    context UTF-8(type). Cards signed before this change no longer verify: rebuild. verifyCard opts add
+    expectedType and maxValidityMs (default 90 days); it also returns pinnedVia. New check name "type".
+  - Handover entries add a signed notAfter (default at + 30 days, max 90). A pinned old kid only reaches the
+    new key before notAfter. Callers should ratchet (replace pinnedVia with kid).
+  - packages/web: verifyPeer without kids and without pinStore gives decision "warn" (level pq-hybrid), never
+    "allow". New option pinStore (createLocalPinStore / createMemoryPinStore, TOFU with ratchet), badge
+    attribute tofu, badge state "unpinned" (added to the ARCHITECTURE 4.1 list). Verdict adds pinSource and
+    binding {siteBase, networks}. Duplicate JSON member names and cross-host or non-https redirects refuse.
+  - guardConsent also wraps engine.resolveRemote: the runtime may only load the verified card.site.base folder
+    and the hash-checked network names of an allowed host; the handle adds bindings.
+  - core adds signA2ACard / verifyA2ACard; demo sites publish /.well-known/agent-card.json (EdDSA + ML-DSA-65
+    AgentCardSignature entries, same kid) and list both cards in .well-known/nsdeploy.json.
+  - demo: Quick Cacao is now re-signed with attacker keys (refused by trusted-kid); cards expire at
+    PQAT_CARD_EXPIRES (default 2027-02-01T00:00:00Z); each dist/<site>/ gets a .vercelignore; js/pqat-config.json
+    adds pins {host: [kid]}.

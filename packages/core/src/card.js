@@ -6,6 +6,14 @@
 //               except sigEd25519 / sigMlDsa65 ) )
 // so alg, kid, created, expires (and any extra proof field) are bound into
 // both signatures and cannot be swapped or stripped.
+//
+// Domain separation (Dec 10 2026): every signed document carries a string
+// "type" (cards "pq-agent-card/v1", offers "pq-agent-offer/v1", ...). Both
+// signatures are bound to it outside the JSON as well:
+//   Ed25519 signs   UTF-8(type) || 0x00 || signingInput
+//   ML-DSA-65 signs signingInput with FIPS 204 context string = UTF-8(type)
+// so a signature over one document type never verifies as another type, and
+// verifyCard({expectedType}) rejects a valid document of the wrong type.
 
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
@@ -16,6 +24,7 @@ import { toBase64url, fromBase64url } from './base64url.js';
 export const ALG_HYBRID = 'hybrid-ed25519-mldsa65';
 export const ALG_CLASSICAL = 'ed25519';
 export const HANDOVER_TYPE = 'pq-agent-trust/key-handover/v1';
+export const CARD_TYPE = 'pq-agent-card/v1';
 
 const KID_PREFIX = new TextEncoder().encode('pq-agent-trust/kid/v1');
 const ED25519_PK_LEN = 32;
@@ -24,6 +33,10 @@ const MLDSA65_PK_LEN = ml_dsa65.lengths.publicKey; // 1952
 const MLDSA65_SIG_LEN = ml_dsa65.lengths.signature; // 3309
 const DEFAULT_VALIDITY_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const DEFAULT_SKEW_MS = 5 * 60 * 1000; // 5 minutes
+export const DEFAULT_MAX_VALIDITY_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
+export const HANDOVER_DEFAULT_MS = 30 * 24 * 60 * 60 * 1000; // a handover is usable for pinning for 30 days
+export const HANDOVER_MAX_MS = 90 * 24 * 60 * 60 * 1000; // and never longer than 90 days
+const UTF8 = new TextEncoder();
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const SIG_FIELDS = ['sigEd25519', 'sigMlDsa65'];
 
@@ -125,7 +138,29 @@ function handoverInput(entry) {
     fromMlDsa65: entry.mldsa65,
     to: handover.to,
     at: handover.at,
+    notAfter: handover.notAfter,
   });
+}
+
+/** Validate a document type string: 1..255 UTF-8 bytes, printable ASCII, no NUL. */
+function typeBytes(type) {
+  if (typeof type !== 'string' || !/^[\x21-\x7e]{1,255}$/.test(type)) {
+    throw new TypeError('document "type" must be 1 to 255 printable ASCII characters');
+  }
+  return UTF8.encode(type);
+}
+
+/** The exact Ed25519 message for a document type: UTF-8(type) || 0x00 || msg. */
+export function ed25519Message(type, msg) {
+  return concat(typeBytes(type), new Uint8Array([0]), msg);
+}
+
+function edSign(type, msg, sk) {
+  return ed25519.sign(ed25519Message(type, msg), sk);
+}
+
+function pqSign(type, msg, sk) {
+  return ml_dsa65.sign(msg, sk, { context: typeBytes(type) });
 }
 
 function deepClone(obj) {
@@ -140,6 +175,8 @@ function deepClone(obj) {
  * Sign an agent card with a hybrid Ed25519 + ML-DSA-65 proof.
  * Sets card.keys = {kid, ed25519, mldsa65, previousKeys?} from `keys`
  * (previousKeys already on the card are kept). Any existing proof is replaced.
+ * A card without a "type" gets type "pq-agent-card/v1"; other signed documents
+ * (offers, requests, orders) must carry their own type.
  *
  * @param {object} card agent card (JSON data)
  * @param {ReturnType<typeof generateKeys>} keys
@@ -159,6 +196,8 @@ export function signCard(card, keys, opts = {}) {
   // surrogates throw) so the clone below cannot silently change the content.
   canonicalizeToBytes(card);
   const { proof: _old, ...base } = deepClone(card);
+  if (base.type === undefined) base.type = CARD_TYPE;
+  typeBytes(base.type);
   const pub = publicKeysToJson(classical ? { ed25519: keys.ed25519 } : keys);
   if (opts.kid !== undefined && opts.kid !== pub.kid) {
     throw new Error(`signCard: opts.kid ${opts.kid} does not match the kid derived from the keys (${pub.kid})`);
@@ -174,24 +213,32 @@ export function signCard(card, keys, opts = {}) {
   const proof = { alg: classical ? ALG_CLASSICAL : ALG_HYBRID, kid: pub.kid, created, expires };
   const draft = { ...base, proof };
   const msg = signingInput(draft);
-  proof.sigEd25519 = toBase64url(ed25519.sign(msg, keys.ed25519.secretKey));
-  if (!classical) proof.sigMlDsa65 = toBase64url(ml_dsa65.sign(msg, keys.mldsa65.secretKey));
+  proof.sigEd25519 = toBase64url(edSign(base.type, msg, keys.ed25519.secretKey));
+  if (!classical) proof.sigMlDsa65 = toBase64url(pqSign(base.type, msg, keys.mldsa65.secretKey));
   return draft;
 }
 
 /**
  * Build a signed handover entry: the OLD keys sign "my successor is newKid".
+ * The handover is usable by pinned verifiers from `at` until `notAfter`
+ * (default at + 30 days, at most 90 days). Verifiers are expected to replace
+ * the old pinned kid with the new one within that window (ratchet).
  * @param {ReturnType<typeof generateKeys>} oldKeys
  * @param {string} toKid kid of the new key set
- * @param {{at?: Date|string|number}} [opts]
+ * @param {{at?: Date|string|number, notAfter?: Date|string|number}} [opts]
  */
 export function createHandover(oldKeys, toKid, opts = {}) {
   const entry = { ...publicKeysToJson(oldKeys) };
   if (!entry.mldsa65) throw new TypeError('createHandover: old keys must be hybrid');
-  entry.handover = { to: toKid, at: toIso(opts.at !== undefined ? opts.at : Date.now(), 'at') };
+  const atMs = toMs(opts.at !== undefined ? opts.at : Date.now());
+  const at = toIso(atMs, 'at');
+  const notAfter = toIso(opts.notAfter !== undefined ? opts.notAfter : atMs + HANDOVER_DEFAULT_MS, 'notAfter');
+  const span = Date.parse(notAfter) - Date.parse(at);
+  if (!(span > 0 && span <= HANDOVER_MAX_MS)) throw new RangeError('createHandover: notAfter must be after at and at most 90 days later');
+  entry.handover = { to: toKid, at, notAfter };
   const msg = handoverInput(entry);
-  entry.handover.sigEd25519 = toBase64url(ed25519.sign(msg, oldKeys.ed25519.secretKey));
-  entry.handover.sigMlDsa65 = toBase64url(ml_dsa65.sign(msg, oldKeys.mldsa65.secretKey));
+  entry.handover.sigEd25519 = toBase64url(edSign(HANDOVER_TYPE, msg, oldKeys.ed25519.secretKey));
+  entry.handover.sigMlDsa65 = toBase64url(pqSign(HANDOVER_TYPE, msg, oldKeys.mldsa65.secretKey));
   return entry;
 }
 
@@ -202,12 +249,13 @@ export function createHandover(oldKeys, toKid, opts = {}) {
  * @param {object} card current (signed) card
  * @param {ReturnType<typeof generateKeys>} oldKeys
  * @param {ReturnType<typeof generateKeys>} newKeys
- * @param {{at?: Date|string|number, expiresAt?: Date|string|number, createdAt?: Date|string|number}} [opts]
+ * @param {{at?: Date|string|number, expiresAt?: Date|string|number, createdAt?: Date|string|number,
+ *          handoverNotAfter?: Date|string|number}} [opts]
  */
 export function rotateCard(card, oldKeys, newKeys, opts = {}) {
   const newKid = computeKid(newKeys.ed25519.publicKey, newKeys.mldsa65.publicKey);
   const at = opts.at !== undefined ? opts.at : opts.createdAt !== undefined ? opts.createdAt : Date.now();
-  const entry = createHandover(oldKeys, newKid, { at });
+  const entry = createHandover(oldKeys, newKid, { at, notAfter: opts.handoverNotAfter });
   const prev = card.keys && Array.isArray(card.keys.previousKeys) ? card.keys.previousKeys : [];
   const next = deepClone(card);
   next.keys = { previousKeys: [entry, ...prev] };
@@ -223,18 +271,18 @@ function decodeFixed(b64, len, label) {
   return bytes;
 }
 
-function safeEdVerify(sig, msg, pk) {
+function safeEdVerify(type, sig, msg, pk) {
   try {
     // zip215:false = strict RFC 8032 / FIPS 186-5 verification (no malleable encodings).
-    return ed25519.verify(sig, msg, pk, { zip215: false });
+    return ed25519.verify(sig, ed25519Message(type, msg), pk, { zip215: false });
   } catch {
     return false;
   }
 }
 
-function safePqVerify(sig, msg, pk) {
+function safePqVerify(type, sig, msg, pk) {
   try {
-    return ml_dsa65.verify(sig, msg, pk);
+    return ml_dsa65.verify(sig, msg, pk, { context: typeBytes(type) });
   } catch {
     return false;
   }
@@ -244,12 +292,17 @@ function safePqVerify(sig, msg, pk) {
  * Verify a signed agent card.
  * @param {object} signedCard
  * @param {{now?: Date|string|number, requireHybrid?: boolean, trustedKids?: string[],
- *          clockSkewMs?: number}} [opts]
+ *          clockSkewMs?: number, expectedType?: string, maxValidityMs?: number}} [opts]
  *   requireHybrid (default true): a classical-only card yields valid=false.
  *   trustedKids: pinned kids; the card's kid must be one of them or reach one via
- *   a valid previousKeys handover chain.
+ *   a valid previousKeys handover chain whose handovers have not passed notAfter.
+ *   expectedType: the document "type" the caller expects (e.g. "pq-agent-card/v1").
+ *   maxValidityMs (default 90 days): longest allowed expires - created span.
  * @returns {{valid: boolean, level: 'pq-hybrid'|'classical-only'|'invalid',
- *            kid: string|null, checks: {name: string, ok: boolean, detail: string}[]}}
+ *            kid: string|null, pinnedVia: string|null,
+ *            checks: {name: string, ok: boolean, detail: string}[]}}
+ *   pinnedVia: the pinned kid that matched (equals kid, or an older kid reached
+ *   through rotation; a verifier should then replace that pin with kid).
  */
 export function verifyCard(signedCard, opts = {}) {
   const requireHybrid = opts.requireHybrid !== false;
@@ -260,7 +313,8 @@ export function verifyCard(signedCard, opts = {}) {
     checks.push({ name, ok: !!ok, detail });
     return !!ok;
   };
-  const invalid = () => ({ valid: false, level: 'invalid', kid: kidOut, checks });
+  const maxValidity = opts.maxValidityMs ?? DEFAULT_MAX_VALIDITY_MS;
+  const invalid = () => ({ valid: false, level: 'invalid', kid: kidOut, pinnedVia: null, checks });
   let kidOut = null;
 
   // 1. structure
@@ -287,6 +341,15 @@ export function verifyCard(signedCard, opts = {}) {
     return invalid();
   }
   add('format', true, `canonical signing input is ${msg.length} bytes (RFC 8785)`);
+
+  // 1b. document type (domain separation)
+  let typeOk = true;
+  try { typeBytes(card.type); } catch { typeOk = false; }
+  if (!add('type', typeOk && (opts.expectedType === undefined || card.type === opts.expectedType),
+    !typeOk ? 'document has no valid "type" string'
+    : opts.expectedType !== undefined && card.type !== opts.expectedType
+      ? `document type ${JSON.stringify(card.type)}, expected ${JSON.stringify(opts.expectedType)}`
+      : `document type ${card.type}`)) return invalid();
 
   // 2. algorithm
   const hybrid = proof.alg === ALG_HYBRID;
@@ -318,9 +381,11 @@ export function verifyCard(signedCard, opts = {}) {
   if (!add('created', Number.isFinite(createdMs) && createdMs <= nowMs + skew,
     !Number.isFinite(createdMs) ? 'proof.created is not an ISO 8601 UTC timestamp'
     : createdMs > nowMs + skew ? `created ${proof.created} is in the future` : `created ${proof.created}`)) return invalid();
-  if (!add('expires', Number.isFinite(expiresMs) && expiresMs > createdMs && nowMs < expiresMs + skew,
+  const tooLong = Number.isFinite(expiresMs) && expiresMs - createdMs > maxValidity;
+  if (!add('expires', Number.isFinite(expiresMs) && expiresMs > createdMs && !tooLong && nowMs < expiresMs + skew,
     !Number.isFinite(expiresMs) ? 'proof.expires is not an ISO 8601 UTC timestamp'
     : expiresMs <= createdMs ? 'expires is not after created'
+    : tooLong ? `validity ${Math.round((expiresMs - createdMs) / 86400000)} days exceeds the ${Math.round(maxValidity / 86400000)}-day limit`
     : nowMs >= expiresMs + skew ? `expired at ${proof.expires}` : `valid until ${proof.expires}`)) return invalid();
 
   // 5. signatures (both over the same bytes)
@@ -331,7 +396,7 @@ export function verifyCard(signedCard, opts = {}) {
     add('ed25519-signature', false, e.message);
     return invalid();
   }
-  if (!add('ed25519-signature', safeEdVerify(edSig, msg, edPk),
+  if (!add('ed25519-signature', safeEdVerify(card.type, edSig, msg, edPk),
     'Ed25519 signature over canonical card + proof metadata')) return invalid();
 
   if (hybrid) {
@@ -343,7 +408,7 @@ export function verifyCard(signedCard, opts = {}) {
         proof.sigMlDsa65 === undefined ? 'ML-DSA-65 signature missing although alg is hybrid (downgrade attempt)' : e.message);
       return invalid();
     }
-    if (!add('mldsa65-signature', safePqVerify(pqSig, msg, pqPk),
+    if (!add('mldsa65-signature', safePqVerify(card.type, pqSig, msg, pqPk),
       'ML-DSA-65 (FIPS 204) signature over the same bytes')) return invalid();
   } else if (proof.sigMlDsa65 !== undefined) {
     add('mldsa65-signature', false, 'ML-DSA-65 signature present but alg is ed25519');
@@ -353,6 +418,10 @@ export function verifyCard(signedCard, opts = {}) {
   // 6. key rotation chain (newest first). Each entry's old keys sign a handover
   // to the next newer kid; entry[0] hands over to the current kid.
   const chainKids = [kid];
+  // Kids a pinned verifier may follow: the chain stops at the first handover past its notAfter.
+  const pinKids = [kid];
+  let pinChainOpen = true;
+  let staleNote = '';
   const prev = keys.previousKeys;
   if (prev !== undefined) {
     let detail = '';
@@ -371,13 +440,22 @@ export function verifyCard(signedCard, opts = {}) {
         if (e.handover.to !== expectTo) throw new Error(`hands over to ${e.handover.to}, expected ${expectTo}`);
         const atMs = parseIso(e.handover.at);
         if (!Number.isFinite(atMs) || atMs > laterAt + skew) throw new Error('handover time missing or out of order');
+        const naMs = parseIso(e.handover.notAfter);
+        if (!Number.isFinite(naMs) || naMs <= atMs || naMs - atMs > HANDOVER_MAX_MS) {
+          throw new Error('handover notAfter missing, not after at, or more than 90 days after it');
+        }
         if (chainKids.includes(oKid)) throw new Error('key reused in chain');
         const hmsg = handoverInput(e);
         const hEd = decodeFixed(e.handover.sigEd25519, ED25519_SIG_LEN, 'handover.sigEd25519');
         const hPq = decodeFixed(e.handover.sigMlDsa65, MLDSA65_SIG_LEN, 'handover.sigMlDsa65');
-        if (!safeEdVerify(hEd, hmsg, oEd)) throw new Error('Ed25519 handover signature invalid');
-        if (!safePqVerify(hPq, hmsg, oPq)) throw new Error('ML-DSA-65 handover signature invalid');
+        if (!safeEdVerify(HANDOVER_TYPE, hEd, hmsg, oEd)) throw new Error('Ed25519 handover signature invalid');
+        if (!safePqVerify(HANDOVER_TYPE, hPq, hmsg, oPq)) throw new Error('ML-DSA-65 handover signature invalid');
         chainKids.push(oKid);
+        if (pinChainOpen && nowMs <= naMs + skew) pinKids.push(oKid);
+        else if (pinChainOpen) {
+          pinChainOpen = false;
+          staleNote = `; handover from ${oKid} ended ${e.handover.notAfter}, so older pins no longer reach this key`;
+        }
         expectTo = oKid;
         laterAt = atMs;
       } catch (err) {
@@ -385,16 +463,20 @@ export function verifyCard(signedCard, opts = {}) {
         detail = `previousKeys[${i}]: ${err.message}`;
       }
     }
-    if (!add('key-rotation', ok, ok ? `${prev.length} previous key(s), handover chain verified` : detail)) return invalid();
+    if (!add('key-rotation', ok, ok ? `${prev.length} previous key(s), handover chain verified${staleNote}` : detail)) return invalid();
   }
 
   // 7. pinning
+  let pinnedVia = null;
   if (opts.trustedKids !== undefined) {
     const trusted = Array.isArray(opts.trustedKids) ? opts.trustedKids : [];
-    const hit = chainKids.find((k) => trusted.includes(k));
+    const hit = pinKids.find((k) => trusted.includes(k));
+    const stale = hit === undefined ? chainKids.find((k) => trusted.includes(k)) : undefined;
+    pinnedVia = hit ?? null;
     if (!add('trusted-kid', hit !== undefined,
-      hit === undefined ? `kid ${kid} not in trustedKids` :
-      hit === kid ? 'kid is pinned' : `reaches pinned kid ${hit} through signed key rotation`)) return invalid();
+      hit === undefined ? (stale ? `pinned kid ${stale} handed over too long ago (handover past notAfter); re-pin out of band`
+        : `kid ${kid} not in trustedKids`) :
+      hit === kid ? 'kid is pinned' : `reaches pinned kid ${hit} through signed key rotation; replace that pin with ${kid}`)) return invalid();
   }
 
   // 8. policy
@@ -404,5 +486,5 @@ export function verifyCard(signedCard, opts = {}) {
       : 'policy requires Ed25519 + ML-DSA-65; this card is classical-only');
   }
   const valid = checks.every((c) => c.ok);
-  return { valid, level, kid, checks };
+  return { valid, level, kid, pinnedVia, checks };
 }

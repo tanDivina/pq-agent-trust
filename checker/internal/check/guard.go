@@ -47,6 +47,8 @@ var blockedPrefixes = mustPrefixes(
 	"198.51.100.0/24", // TEST-NET-2
 	"203.0.113.0/24",  // TEST-NET-3
 	"240.0.0.0/4",     // reserved, includes 255.255.255.255
+	"::/96",           // IPv4-compatible IPv6 (deprecated, RFC 4291), embeds IPv4
+	"::ffff:0:0:0/96", // SIIT IPv4-translated (RFC 2765), embeds IPv4
 	"100::/64",        // discard-only
 	"64:ff9b::/96",    // NAT64 (could embed a private IPv4)
 	"64:ff9b:1::/48",  // local-use NAT64

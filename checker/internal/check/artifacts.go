@@ -3,6 +3,7 @@ package check
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,8 +96,27 @@ func ClassifyCard(card map[string]any) (level, proofAlg string) {
 		}
 	}
 	if sigs, ok := card["signatures"].([]any); ok && len(sigs) > 0 {
-		// A2A JWS signatures; an ML-DSA one (stretch goal in ARCHITECTURE.md 0.8)
-		// would carry "alg":"ML-DSA-65" in its protected header, which we do not decode.
+		// A2A JWS signatures. Decode the protected headers (structure only, no
+		// verification): an EdDSA plus an ML-DSA-65 entry is the hybrid export that
+		// packages/core signA2ACard writes.
+		algs := map[string]bool{}
+		for _, s := range sigs {
+			m, _ := s.(map[string]any)
+			prot, _ := m["protected"].(string)
+			raw, err := base64.RawURLEncoding.DecodeString(prot)
+			if err != nil {
+				continue
+			}
+			var h struct {
+				Alg string `json:"alg"`
+			}
+			if json.Unmarshal(raw, &h) == nil && h.Alg != "" {
+				algs[h.Alg] = true
+			}
+		}
+		if algs["ML-DSA-65"] && algs["EdDSA"] {
+			return CardPQHybridClaimed, "jws:EdDSA+ML-DSA-65"
+		}
 		return CardClassicalOnly, "jws"
 	}
 	return CardUnsigned, ""

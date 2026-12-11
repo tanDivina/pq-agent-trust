@@ -42,7 +42,7 @@ export class SupplierAgent {
 
   async handle(signedRequest, { now } = {}) {
     const actor = `${this.label} agent`;
-    const check = verifyCard(signedRequest, { now, requireHybrid: true });
+    const check = verifyCard(signedRequest, { now, requireHybrid: true, expectedType: "pq-agent-quote-request/v1" });
     if (!check.valid) {
       this.trace.add({ actor, status: "bad", title: "Rejected the quote request: its signature does not verify." });
       return { ok: false, reason: "Request signature does not verify." };
@@ -172,6 +172,7 @@ export async function runScriptedDemo({
     // The buyer re-checks everything it was told.
     const offerCheck = verifyCard(answer.offer, {
       now,
+      expectedType: "pq-agent-offer/v1",
       requireHybrid: policy.require === "pq-hybrid",
       trustedKids: verdict.kid ? [verdict.kid] : undefined,
     });
@@ -183,7 +184,7 @@ export async function runScriptedDemo({
         actor,
         status: "bad",
         title: `Discarded the quote from ${label}`,
-        detail: !offerCheck.valid ? "The offer is not signed by the key on the supplier's card." : !sameSupplier ? "The offer names a different supplier." : "The total does not match the signed price.",
+        detail: !offerCheck.valid ? (offerCheck.checks.some((c) => c.name === "type" && !c.ok) ? "The document is not a signed offer (wrong type)." : "The offer is not signed by the key on the supplier's card.") : !sameSupplier ? "The offer names a different supplier." : "The total does not match the signed price.",
       });
       continue;
     }

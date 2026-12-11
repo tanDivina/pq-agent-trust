@@ -18,6 +18,11 @@ export const MARKS = {
     `<path d="${SEAL}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>`
     + '<path d="M8 12h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
     'classical'),
+  // Seal outline with a check and an open gap at the top: signatures hold, key not pinned.
+  unpinned: svg(
+    '<path d="M14.6 3.7 20.5 7.1v9.8L12 21.8 3.5 16.9V7.1L9.4 3.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    + '<path d="m8.2 12.3 2.6 2.6 5-5.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    'unpinned'),
   // Filled seal with a cross: refused (tampered, invalid or policy fail).
   refused: svg(
     `<path d="${SEAL}" fill="currentColor" fill-opacity=".14" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>`

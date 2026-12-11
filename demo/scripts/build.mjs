@@ -5,15 +5,23 @@
 //   3. swap the local base URLs for the configured ones (sites.config.mjs)
 //   4. build and check each network with the skill's build_network.mjs
 //   5. sign each card (make-card.mjs), then apply the documented forgery to the tampered peer
+//      (edit the network file and re-sign the card with throwaway attacker keys)
 // Suppliers are built first, so the buyer's manifest can pin their key ids.
+//
+// Card expiry: every card, offer and A2A card expires at PQAT_CARD_EXPIRES (ISO 8601 UTC,
+// default 2027-02-01T00:00:00Z) so a deploy made weeks before judging (Jan 11 to 18 2027)
+// still verifies. The build fails if a card would expire before 2027-01-25, unless
+// PQAT_ALLOW_SHORT_EXPIRY=1 or that date has passed. Verifiers refuse more than 90 days of
+// validity, so build again if you build before Nov 3 2026 or deploy after Feb 1 2027.
 
 import { cp, mkdir, readFile, readdir, rm, writeFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { build as esbuild } from "esbuild";
 import { CHECKER_URL, DEMO_DIR, DIST_DIR, SITES, SOURCE_BASES } from "../sites.config.mjs";
-import { makeCard } from "./make-card.mjs";
+import { makeCard, siteKid } from "./make-card.mjs";
 import { forgeSite } from "./make-forged.mjs";
 
 const run = promisify(execFile);
@@ -21,6 +29,28 @@ const SKILL = path.join(DEMO_DIR, "vendor", "agentify-website");
 const SITES_SRC = path.join(DEMO_DIR, "sites");
 const TEXT_EXT = new Set([".html", ".json", ".hocon", ".js", ".css", ".tpl", ".svg"]);
 const quiet = process.argv.includes("--quiet");
+const DAY_MS = 24 * 60 * 60 * 1000;
+const JUDGING_SAFE_UNTIL = Date.parse("2027-01-25T00:00:00Z");
+
+/** One expiry for every card in this build (see the header). */
+export function cardExpiry(now = Date.now(), env = process.env) {
+  const configured = env.PQAT_CARD_EXPIRES || "2027-02-01T00:00:00Z";
+  let expires = Date.parse(configured);
+  if (!Number.isFinite(expires)) throw new Error(`PQAT_CARD_EXPIRES is not a date: ${configured}`);
+  // Local builds after the default date: fall back to 30 days, still under the 90-day limit.
+  if (!env.PQAT_CARD_EXPIRES && expires <= now + DAY_MS) expires = now + 30 * DAY_MS;
+  if (expires - now > 90 * DAY_MS) throw new Error(`Cards would be valid ${Math.round((expires - now) / DAY_MS)} days; verifiers refuse more than 90. Set PQAT_CARD_EXPIRES closer.`);
+  if (expires < JUDGING_SAFE_UNTIL && now < JUDGING_SAFE_UNTIL && env.PQAT_ALLOW_SHORT_EXPIRY !== "1") {
+    throw new Error(`Cards would expire ${new Date(expires).toISOString()}, before judging ends (2027-01-25). Set PQAT_CARD_EXPIRES later, or PQAT_ALLOW_SHORT_EXPIRY=1 for a throwaway build.`);
+  }
+  return expires;
+}
+
+/** Host files that must never be served: Dorien's global rule, one per deployed folder. */
+const VERCELIGNORE = [
+  "# Written by demo/scripts/build.mjs. Never deploy scripts, env files or keys.",
+  "*.py", "*.sh", "*.command", "*.bat", ".env*", ".keys/", "*.key.json", "*.pem", "*secret*", "keys/", "scripts/", "",
+].join("\n");
 
 function log(...args) {
   if (!quiet) console.log(...args);
@@ -111,6 +141,7 @@ function vercelJson() {
 async function writeSiteExtras(siteDir, config) {
   await writeFile(path.join(siteDir, "js", "pqat-config.json"), `${JSON.stringify(config, null, 2)}\n`);
   await writeFile(path.join(siteDir, "vercel.json"), `${JSON.stringify(vercelJson(), null, 2)}\n`);
+  await writeFile(path.join(siteDir, ".vercelignore"), VERCELIGNORE);
 }
 
 async function main() {
@@ -143,8 +174,15 @@ async function main() {
     examples.push({ label: suppliers[id].short, url: `${SITES[id].base}${suppliers[id].network}` });
   }
   examples.push({ label: "This site", url: SITES.buyer.base });
-  const siteConfig = { checker: CHECKER_URL, checkerInGuard: false, examples };
-  const summary = { built: new Date().toISOString(), sites: {} };
+  // Pins: each supplier's real kid, known from its keys before anything is signed. The buyer
+  // manifest pins the same kids; the check page and supplier badges read them from here.
+  const pins = {};
+  for (const id of ["isla", "quick", "oldmill"]) {
+    pins[new URL(SITES[id].base).host] = [await siteKid(id, { classical: SITES[id].trust === "classical" })];
+  }
+  const expiresAt = cardExpiry();
+  const siteConfig = { checker: CHECKER_URL, checkerInGuard: false, examples, pins };
+  const summary = { built: new Date().toISOString(), cardsExpire: new Date(expiresAt).toISOString(), sites: {} };
 
   // 2-5. Suppliers.
   const peerCards = {};
@@ -177,12 +215,13 @@ async function main() {
     );
     await writeSiteExtras(dir, siteConfig);
     const net = await buildNetwork(dir, data.network);
-    const { card } = await makeCard({ siteDir: dir, siteId: id, base: site.base, classical: site.trust === "classical" });
+    const { card } = await makeCard({ siteDir: dir, siteId: id, base: site.base, classical: site.trust === "classical", expiresAt });
     let forged = null;
-    if (site.trust === "tampered") forged = await forgeSite(dir, data.tamper.injected_line);
+    if (site.trust === "tampered") forged = await forgeSite(dir, data.tamper.injected_line, { mode: "resign" });
     peerCards[id] = card;
-    summary.sites[id] = { base: site.base, port: site.port, dir, network: data.network, trust: site.trust, kid: card.keys.kid, alg: card.proof.alg, expires: card.proof.expires, warnings: net.warnings, forged: !!forged };
-    log(`site    ${id.padEnd(8)} ${site.base}${data.network}  card ${card.proof.alg} kid ${card.keys.kid.slice(0, 10)}...${forged ? "  (tampered after signing)" : ""}`);
+    if (pins[new URL(site.base).host][0] !== card.keys.kid) throw new Error(`Pin for ${id} does not match its signed card.`);
+    summary.sites[id] = { base: site.base, port: site.port, dir, network: data.network, trust: site.trust, kid: card.keys.kid, alg: card.proof.alg, expires: card.proof.expires, warnings: net.warnings, forged: forged ? { mode: forged.mode, servedKid: forged.newKid } : false };
+    log(`site    ${id.padEnd(8)} ${site.base}${data.network}  card ${card.proof.alg} kid ${card.keys.kid.slice(0, 10)}...${forged ? `  (tampered and re-signed by attacker kid ${forged.newKid.slice(0, 10)}...)` : ""}`);
     for (const w of net.warnings) log(`        ${w}`);
   }
 
@@ -211,18 +250,24 @@ async function main() {
     }
     await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     const net = await buildNetwork(dir, "cayo_cacao_buyer");
-    const { card } = await makeCard({ siteDir: dir, siteId: "buyer", base: site.base });
+    const { card } = await makeCard({ siteDir: dir, siteId: "buyer", base: site.base, expiresAt });
     summary.sites.buyer = { base: site.base, port: site.port, dir, network: "cayo_cacao_buyer", trust: "hybrid", kid: card.keys.kid, alg: card.proof.alg, expires: card.proof.expires, warnings: net.warnings };
     log(`site    buyer    ${site.base}  card ${card.proof.alg} kid ${card.keys.kid.slice(0, 10)}...`);
     for (const w of net.warnings) log(`        ${w}`);
   }
 
+  // Fail loudly if any card would lapse during judging (see cardExpiry).
+  for (const [id, s] of Object.entries(summary.sites)) {
+    if (Date.parse(s.expires) !== expiresAt) throw new Error(`Card for ${id} expires ${s.expires}, expected ${new Date(expiresAt).toISOString()}.`);
+  }
   await rm(path.join(DIST_DIR, ".bundle"), { recursive: true, force: true });
   await writeFile(path.join(DIST_DIR, "sites.json"), `${JSON.stringify(summary, null, 2)}\n`);
   log(`done    dist/ (serve with: npm run serve)`);
 }
 
-main().catch((error) => {
-  console.error(error.stderr || error.stdout || error.message);
-  process.exit(1);
-});
+if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+  main().catch((error) => {
+    console.error(error.stderr || error.stdout || error.message);
+    process.exit(1);
+  });
+}

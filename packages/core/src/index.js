@@ -13,4 +13,10 @@ export {
   ALG_HYBRID,
   ALG_CLASSICAL,
   HANDOVER_TYPE,
+  CARD_TYPE,
+  DEFAULT_MAX_VALIDITY_MS,
+  HANDOVER_DEFAULT_MS,
+  HANDOVER_MAX_MS,
+  ed25519Message,
 } from './card.js';
+export { signA2ACard, verifyA2ACard } from './a2a.js';

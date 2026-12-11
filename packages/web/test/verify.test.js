@@ -1,25 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeys, rotateCard, signCard } from '@pq-agent-trust/core';
-import { verifyPeer, trustPeer, checkerEndpoint, normalizePolicy, sha256Hex, isAllowedUrl } from '../src/verify.js';
+import { verifyPeer, trustPeer, checkerEndpoint, normalizePolicy, sha256Hex, isAllowedUrl, findDuplicateKey } from '../src/verify.js';
+import { createMemoryPinStore, createLocalPinStore } from '../src/pins.js';
 import { makeSite, mockFetch, json } from './helpers.js';
 
 const KEYS = generateKeys();
 const honest = makeSite({ keys: KEYS });
 const cardUrl = 'https://courier.example/.well-known/pq-agent-card.json';
 const failed = (v) => v.checks.find((c) => !c.ok && !c.advisory);
+const KID = honest.card.keys.kid;
 
 test('honest peer: allow, pq-hybrid, every binding checked', async () => {
   const f = mockFetch(honest.files);
-  const v = await verifyPeer({ host: 'courier.example', fetch: f });
+  const v = await verifyPeer({ host: 'courier.example', kids: [KID], fetch: f });
   assert.equal(v.decision, 'allow');
   assert.equal(v.level, 'pq-hybrid');
   assert.equal(v.kid, honest.card.keys.kid);
+  assert.equal(v.pinSource, 'caller');
+  assert.deepEqual(v.binding, { siteBase: 'https://courier.example/', networks: ['isla_courier'] });
   assert.equal(v.name, 'Isla Courier');
   for (const n of ['fetch', 'ed25519-signature', 'mldsa65-signature', 'hybrid-required', 'origin', 'manifest-url', 'manifest-sha256', 'network-entry', 'network-sha256']) {
     assert.ok(v.checks.some((c) => c.name === n && c.ok), `missing passing check ${n}`);
   }
-  assert.ok(v.checks.some((c) => c.name === 'pinning' && c.advisory), 'TOFU is reported');
+  assert.ok(v.checks.some((c) => c.name === 'trusted-kid' && c.ok), 'pin checked');
   assert.equal(failed(v), undefined);
   // Fetches never send credentials or a referrer.
   for (const c of f.calls) {
@@ -28,8 +32,128 @@ test('honest peer: allow, pq-hybrid, every binding checked', async () => {
   }
 });
 
+test('unpinned without a pin store: warn, never allow (identity would rest on TLS alone)', async () => {
+  const v = await verifyPeer({ host: 'courier.example', fetch: mockFetch(honest.files) });
+  assert.equal(v.decision, 'warn');
+  assert.equal(v.level, 'pq-hybrid');
+  assert.equal(v.pinSource, 'none');
+  assert.match(v.checks.find((c) => c.name === 'pinning').detail, /^unpinned/);
+  assert.match(v.reason, /No key is pinned/);
+});
+
+test('attacker re-signs with its own keys: unpinned only warns, a pin or a TOFU store refuses', async () => {
+  const evilKeys = generateKeys();
+  const { keys, proof, ...body } = honest.card;
+  const evil = new Map(honest.files);
+  evil.set(cardUrl, json(signCard(body, evilKeys)));
+  const unpinned = await verifyPeer({ host: 'courier.example', fetch: mockFetch(evil) });
+  assert.equal(unpinned.decision, 'warn');
+  const pinned = await verifyPeer({ host: 'courier.example', kids: [KID], fetch: mockFetch(evil) });
+  assert.equal(pinned.decision, 'refuse');
+  assert.equal(failed(pinned).name, 'trusted-kid');
+  assert.match(pinned.reason, /not pinned for this peer/);
+  // TOFU: first use pins the honest key, the re-signed card is refused afterwards
+  const store = createMemoryPinStore();
+  const first = await verifyPeer({ host: 'courier.example', pinStore: store, fetch: mockFetch(honest.files) });
+  assert.equal(first.decision, 'allow');
+  assert.equal(first.pinSource, 'first-use');
+  assert.deepEqual(store.get('courier.example'), [KID]);
+  const second = await verifyPeer({ host: 'courier.example', pinStore: store, fetch: mockFetch(evil) });
+  assert.equal(second.decision, 'refuse');
+  assert.equal(second.pinSource, 'store');
+});
+
+test('pin store ratchets on rotation and then refuses a fork from the old key', async () => {
+  const T0 = Date.now() - 2 * 86400000;
+  const k1 = generateKeys();
+  const v1 = makeSite({ keys: k1, createdAt: T0, expiresAt: T0 + 20 * 86400000 });
+  const store = createMemoryPinStore({ 'courier.example': [v1.card.keys.kid] });
+  const k2 = generateKeys();
+  const rotated = rotateCard(v1.card, k1, k2, { createdAt: T0 + 86400000, expiresAt: T0 + 20 * 86400000 });
+  const files2 = new Map(v1.files);
+  files2.set(cardUrl, json(rotated));
+  const r = await verifyPeer({ host: 'courier.example', pinStore: store, fetch: mockFetch(files2) });
+  assert.equal(r.decision, 'allow', r.reason);
+  assert.deepEqual(store.get('courier.example'), [rotated.keys.kid]);
+  assert.ok(r.checks.some((c) => c.name === 'pinning' && /ratchet/.test(c.detail)));
+  // someone holding the leaked old key forks to their own key
+  const fork = rotateCard(v1.card, k1, generateKeys(), { createdAt: T0 + 86400000, expiresAt: T0 + 20 * 86400000 });
+  const files3 = new Map(v1.files);
+  files3.set(cardUrl, json(fork));
+  const f = await verifyPeer({ host: 'courier.example', pinStore: store, fetch: mockFetch(files3) });
+  assert.equal(f.decision, 'refuse');
+  assert.equal(failed(f).name, 'trusted-kid');
+});
+
+test('local pin store persists through Web Storage, and is null without storage', () => {
+  const mem = new Map();
+  const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const a = createLocalPinStore(storage);
+  a.set('h.example', ['kid1']);
+  assert.deepEqual(createLocalPinStore(storage).get('h.example'), ['kid1']);
+  assert.equal(createLocalPinStore(undefined), globalThis.localStorage ? createLocalPinStore(undefined) : null);
+});
+
+test('duplicate member names in a card: refuse before verification', async () => {
+  const text = JSON.stringify(honest.card);
+  const dupText = text.replace('"name":"Isla Courier"', '"name":"Mallory","name":"Isla Courier"');
+  assert.notEqual(dupText, text);
+  assert.deepEqual(findDuplicateKey(dupText), { name: 'name' });
+  assert.equal(findDuplicateKey(text), null);
+  assert.equal(findDuplicateKey(String.raw`{"a":{"b":1},"b":[{"a":1},{"a":2}],"c":"\"x\""}`), null);
+  assert.equal(findDuplicateKey(String.raw`{"a":{"k":"x\",\"k\":1","j":2}}`), null); // escaped quotes inside a value
+  assert.deepEqual(findDuplicateKey('{"a":1,"x":{"a":1},"a":2}'), { name: 'a' });
+  const files = new Map(honest.files);
+  files.set(cardUrl, new TextEncoder().encode(dupText));
+  const v = await verifyPeer({ host: 'courier.example', kids: [KID], fetch: mockFetch(files) });
+  assert.equal(v.decision, 'refuse');
+  assert.equal(v.level, 'invalid');
+  assert.match(v.reason, /duplicate member names/);
+});
+
+test('redirects: only same-host https targets are accepted', async () => {
+  const redirected = (to) => () => {
+    const r = new Response(honest.files.get(cardUrl), { status: 200 });
+    Object.defineProperty(r, 'redirected', { value: true });
+    Object.defineProperty(r, 'url', { value: to });
+    return r;
+  };
+  for (const to of ['https://evil.example/card.json', 'http://courier.example/.well-known/pq-agent-card.json']) {
+    const files = new Map(honest.files);
+    files.set(cardUrl, redirected(to));
+    const v = await verifyPeer({ host: 'courier.example', kids: [KID], fetch: mockFetch(files) });
+    assert.equal(v.decision, 'refuse', to);
+    assert.equal(v.level, 'invalid', to);
+    assert.match(v.checks[0].detail, /redirected/);
+  }
+  const files = new Map(honest.files);
+  files.set(cardUrl, redirected('https://courier.example/cards/current.json'));
+  const ok = await verifyPeer({ host: 'courier.example', kids: [KID], fetch: mockFetch(files) });
+  assert.equal(ok.decision, 'allow');
+  // a manifest redirected off-host is also refused
+  const files2 = new Map(honest.files);
+  files2.set('https://courier.example/agent-manifest.json', () => {
+    const r = new Response(honest.files.get('https://courier.example/agent-manifest.json'));
+    Object.defineProperty(r, 'redirected', { value: true });
+    Object.defineProperty(r, 'url', { value: 'https://cdn.evil.example/agent-manifest.json' });
+    return r;
+  });
+  const m = await verifyPeer({ host: 'courier.example', kids: [KID], fetch: mockFetch(files2) });
+  assert.equal(m.decision, 'refuse');
+  assert.equal(m.level, 'invalid');
+});
+
+test('an offer signed with the card keys is not accepted as a card', async () => {
+  const { keys, proof, ...body } = honest.card;
+  const files = new Map(honest.files);
+  files.set(cardUrl, json(signCard({ ...body, type: 'pq-agent-offer/v1' }, KEYS)));
+  const v = await verifyPeer({ host: 'courier.example', kids: [KID], fetch: mockFetch(files) });
+  assert.equal(v.decision, 'refuse');
+  assert.equal(failed(v).name, 'type');
+});
+
 test('trustPeer(cardUrl, policy) agent API', async () => {
-  const v = await trustPeer(cardUrl, { require: 'pq-hybrid', networks: ['isla_courier'] }, { fetch: mockFetch(honest.files) });
+  const v = await trustPeer(cardUrl, { require: 'pq-hybrid', networks: ['isla_courier'], kids: [KID] }, { fetch: mockFetch(honest.files) });
   assert.equal(v.decision, 'allow');
   assert.equal(v.host, 'courier.example');
   const v2 = await trustPeer(cardUrl, { kids: ['not-the-kid'] }, { fetch: mockFetch(honest.files) });
@@ -122,7 +246,7 @@ test('card copied to another host: refuse (origin binding)', async () => {
 test('card hosted off-origin via peers[host].card still binds to the peer host', async () => {
   const files = new Map(honest.files);
   files.set('https://cards.example/courier.json', honest.files.get(cardUrl));
-  const v = await verifyPeer({ host: 'courier.example', cardUrl: 'https://cards.example/courier.json', fetch: mockFetch(files) });
+  const v = await verifyPeer({ host: 'courier.example', cardUrl: 'https://cards.example/courier.json', kids: [KID], fetch: mockFetch(files) });
   assert.equal(v.decision, 'allow');
 });
 
@@ -210,24 +334,24 @@ test('checker: report attached; require-pq refuses classical transport; checker 
   });
   const checkUrl = `https://checker.example/check?url=${encodeURIComponent('https://courier.example/')}`;
 
-  const ok = await verifyPeer({ host: 'courier.example', checker: 'https://checker.example', fetch: mockFetch(honest.files, new Map([[checkUrl, report(true)]])) });
+  const ok = await verifyPeer({ host: 'courier.example', kids: [KID], checker: 'https://checker.example', fetch: mockFetch(honest.files, new Map([[checkUrl, report(true)]])) });
   assert.equal(ok.decision, 'allow');
   assert.equal(ok.readiness.tls.negotiatedGroup, 'X25519MLKEM768');
   assert.ok(ok.checks.some((c) => c.name === 'transport' && c.ok && c.pq === true));
 
   const classicalReport = mockFetch(honest.files, new Map([[checkUrl, report(false)]]));
-  const warnOnly = await verifyPeer({ host: 'courier.example', checker: 'https://checker.example/check', fetch: classicalReport });
+  const warnOnly = await verifyPeer({ host: 'courier.example', kids: [KID], checker: 'https://checker.example/check', fetch: classicalReport });
   assert.equal(warnOnly.decision, 'allow');
   assert.ok(warnOnly.checks.some((c) => c.name === 'transport' && c.advisory && c.pq === false));
 
-  const strict = await verifyPeer({ host: 'courier.example', checker: 'https://checker.example/check', policy: { transport: 'require-pq' }, fetch: classicalReport });
+  const strict = await verifyPeer({ host: 'courier.example', kids: [KID], checker: 'https://checker.example/check', policy: { transport: 'require-pq' }, fetch: classicalReport });
   assert.equal(strict.decision, 'refuse');
   assert.equal(failed(strict).name, 'transport');
 
   const down = mockFetch(honest.files, new Map([[checkUrl, () => new Response('{"error":"timeout"}', { status: 504 })]]));
-  const v1 = await verifyPeer({ host: 'courier.example', checker: 'https://checker.example', fetch: down });
+  const v1 = await verifyPeer({ host: 'courier.example', kids: [KID], checker: 'https://checker.example', fetch: down });
   assert.equal(v1.decision, 'allow');
-  const v2 = await verifyPeer({ host: 'courier.example', checker: 'https://checker.example', policy: { transport: 'require-pq' }, fetch: down });
+  const v2 = await verifyPeer({ host: 'courier.example', kids: [KID], checker: 'https://checker.example', policy: { transport: 'require-pq' }, fetch: down });
   assert.equal(v2.decision, 'refuse');
   assert.match(v2.reason, /HTTP 504/);
 });

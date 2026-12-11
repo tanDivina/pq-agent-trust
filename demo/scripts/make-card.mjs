@@ -2,7 +2,7 @@
 // Make (or reuse) a site's signing keys and write its signed PQ Agent Card.
 //
 //   node scripts/make-card.mjs <built-site-dir> --site <id> --base <url> [--classical]
-//        [--checker <url>] [--days 30]
+//        [--checker <url>] [--days 30 | --expires 2027-02-01T00:00:00Z]
 //   node scripts/make-card.mjs --keys-only            (just create the demo keys)
 //
 // Keys: $PQAT_KEY_DIR/<id>.json (default demo/.keys/, gitignored, never inside dist/).
@@ -10,15 +10,25 @@
 // manifest lists, exactly as they sit on disk (= the bytes the host will serve), so run
 // this as the last step before deploy. If the site has offer.source.json, its signed
 // offer.json is written too, with the same keys. Card format: docs/ARCHITECTURE.md 2.1.
+// Hybrid sites also get an A2A Agent Card at /.well-known/agent-card.json carrying the same
+// proof as two A2A AgentCardSignature entries (EdDSA and ML-DSA-65, same kid), and
+// .well-known/nsdeploy.json gains pointers to both cards.
 
 import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { generateKeys, signCard, toBase64url, fromBase64url, verifyCard } from "@pq-agent-trust/core";
+import { generateKeys, signCard, signA2ACard, verifyA2ACard, toBase64url, fromBase64url, verifyCard, computeKid } from "@pq-agent-trust/core";
 import { KEY_DIR, SITES, CHECKER_URL } from "../sites.config.mjs";
 
 export const CARD_REL = ".well-known/pq-agent-card.json";
+export const A2A_CARD_REL = ".well-known/agent-card.json";
+
+/** The kid a site's keys give, without signing anything (for pins made before the cards). */
+export async function siteKid(siteId, { keyDir = KEY_DIR, classical = false } = {}) {
+  const { keys } = await loadOrCreateKeys(siteId, { keyDir });
+  return computeKid(keys.ed25519.publicKey, classical ? undefined : keys.mldsa65.publicKey);
+}
 
 function sha256Hex(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
@@ -66,7 +76,7 @@ function cardId(base, network) {
  * Sign the card (and offer) for a built site folder.
  * @returns {Promise<{card: object, cardPath: string, offer?: object}>}
  */
-export async function makeCard({ siteDir, siteId, base, classical = false, checker = CHECKER_URL, days = 30, keyDir = KEY_DIR, now = Date.now() }) {
+export async function makeCard({ siteDir, siteId, base, classical = false, checker = CHECKER_URL, days = 30, expiresAt, keyDir = KEY_DIR, now = Date.now() }) {
   if (!base.endsWith("/")) base = `${base}/`;
   const { keys } = await loadOrCreateKeys(siteId, { keyDir });
   const manifestPath = path.join(siteDir, "agent-manifest.json");
@@ -88,7 +98,8 @@ export async function makeCard({ siteDir, siteId, base, classical = false, check
   }
   const first = manifest.networks && manifest.networks[0];
   const id = cardId(base, first ? first.name : "site");
-  const signOpts = { createdAt: now, expiresAt: now + days * 24 * 60 * 60 * 1000, classicalOnly: classical };
+  const expires = expiresAt !== undefined ? Date.parse(new Date(expiresAt).toISOString()) : now + days * 24 * 60 * 60 * 1000;
+  const signOpts = { createdAt: now, expiresAt: expires, classicalOnly: classical };
 
   let offer;
   const offerSource = path.join(siteDir, "offer.source.json");
@@ -121,7 +132,40 @@ export async function makeCard({ siteDir, siteId, base, classical = false, check
   const cardPath = path.join(siteDir, CARD_REL);
   await mkdir(path.dirname(cardPath), { recursive: true });
   await writeFile(cardPath, `${JSON.stringify(card, null, 2)}\n`);
-  return { card, cardPath, offer };
+
+  // A2A interop (A2A spec 1.0 section 8.4): same keys, two JWS signatures over the JCS card.
+  let a2a = null;
+  if (!classical) {
+    const a2aBody = {
+      name: body.name,
+      description: body.description || body.name,
+      version: body.version,
+      provider: { organization: body.provider.name, url: body.provider.url },
+      // Custom protocol binding (A2A allows open-form values): the network is an open agentic
+      // web (nsDeploy) network that a caller loads and runs in its own browser after consent.
+      supportedInterfaces: networks.map((n) => ({ url: n.url, protocolBinding: "nsdeploy-network", protocolVersion: "1.0" })),
+      capabilities: {},
+      defaultInputModes: ["text/plain"],
+      defaultOutputModes: ["text/plain"],
+      skills: networks.map((n) => ({ id: n.name, name: n.name, description: (manifest.networks.find((e) => e.name === n.name) || {}).description || n.name, tags: ["pq-agent-trust"] })),
+    };
+    a2a = signA2ACard(a2aBody, keys);
+    const a2aCheck = verifyA2ACard(a2a, { trustedKids: [card.keys.kid] });
+    if (!a2aCheck.valid) throw new Error(`Freshly signed A2A card does not verify: ${a2aCheck.detail}`);
+    await writeFile(path.join(siteDir, A2A_CARD_REL), `${JSON.stringify(a2a, null, 2)}\n`);
+  }
+  // Discovery pointers in the reference build's .well-known/nsdeploy.json (not hash-bound).
+  const nsdeployPath = path.join(siteDir, ".well-known", "nsdeploy.json");
+  try {
+    const ns = JSON.parse(await readFile(nsdeployPath, "utf8"));
+    ns.pq_agent_card = new URL(CARD_REL, base).href;
+    if (a2a) ns.a2a_agent_card = new URL(A2A_CARD_REL, base).href;
+    else delete ns.a2a_agent_card;
+    await writeFile(nsdeployPath, `${JSON.stringify(ns, null, 2)}\n`);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  return { card, cardPath, offer, a2a };
 }
 
 function parseArgs(argv) {
@@ -146,7 +190,7 @@ async function main() {
   }
   const siteDir = args._[0];
   if (!siteDir || !args.site || !args.base) {
-    console.error("Usage: make-card.mjs <built-site-dir> --site <id> --base <url> [--classical] [--checker <url>] [--days 30]");
+    console.error("Usage: make-card.mjs <built-site-dir> --site <id> --base <url> [--classical] [--checker <url>] [--days 30 | --expires <ISO>]");
     process.exit(2);
   }
   await stat(path.join(siteDir, "agent-manifest.json"));
@@ -157,6 +201,7 @@ async function main() {
     classical: !!args.classical,
     checker: args.checker || CHECKER_URL,
     days: args.days ? Number(args.days) : 30,
+    expiresAt: args.expires || undefined,
   });
   console.log(`wrote ${cardPath} (${card.proof.alg}, kid ${card.keys.kid}, expires ${card.proof.expires})`);
 }

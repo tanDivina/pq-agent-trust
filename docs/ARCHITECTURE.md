@@ -98,7 +98,7 @@ Rules:
 - The card is not listed in the manifest hash input (no cycle): the manifest points to the card, the card hashes the
   manifest.
 - Size: ML-DSA-65 public key 1952 bytes and signature 3309 bytes, about 7 KB base64url in total. Fine for one GET.
-- Expiry: 30 days default (core default), re-sign in CI or by hand before the judging window (Jan 11 to 19).
+- Expiry: 30 days default (core default), at most 90 days (verifier default). The demo build signs every card to expire 2027-02-01 (`PQAT_CARD_EXPIRES`) and fails if a card would lapse before 2027-01-25.
 
 ### 2.2 `pq_trust` block in `agent-manifest.json` (optional extension)
 
@@ -122,7 +122,7 @@ Rules:
 - `policy.require`: `pq-hybrid` (refuse classical-only) or `classical-ok` (warn). `on_missing_card`: `refuse` or
   `warn`. `reverify`: `every-call` turns the runtime's "Always allow" into a per-session allow only after a fresh pass.
 - `peers`: keyed by **host** because the runtime's consent info carries only the host. `kids` pins expected keys
-  (trust on first use is the fallback when empty, and the UI says so).
+  (when empty: a `warn` verdict, or trust on first use with a pin store that ratchets on rotation).
 
 ### 2.3 Discovery order for a peer card
 

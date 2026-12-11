@@ -8,6 +8,7 @@ const LABELS = {
   alg: 'Signature algorithm',
   keys: 'Public keys',
   kid: 'Key id',
+  type: 'Document type',
   created: 'Issued',
   expires: 'Expiry',
   'ed25519-signature': 'Ed25519 signature',
@@ -20,7 +21,7 @@ const LABELS = {
   transport: 'Post-quantum TLS',
 };
 
-const CORE_ORDER = ['fetch', 'format', 'alg', 'keys', 'kid', 'created', 'expires',
+const CORE_ORDER = ['fetch', 'format', 'type', 'alg', 'keys', 'kid', 'created', 'expires',
   'ed25519-signature', 'mldsa65-signature', 'key-rotation', 'pinning', 'hybrid-required'];
 
 /**
@@ -105,6 +106,7 @@ export const STATE_TEXT = {
   loading: { title: 'Checking agent', short: 'Checking' },
   verified: { title: 'Post-quantum verified', short: 'PQ verified' },
   classical: { title: 'Classical signature only', short: 'Classical only' },
+  unpinned: { title: 'PQ signature valid, key not pinned', short: 'Not pinned' },
   refused: { title: 'Not trusted', short: 'Not trusted' },
   missing: { title: 'No PQ agent card', short: 'No card' },
   error: { title: 'Unreachable', short: 'Unreachable' },
@@ -114,6 +116,8 @@ export const STATE_TEXT = {
 export function stateFor(verdict) {
   if (!verdict) return 'loading';
   if (verdict.decision === 'allow' && verdict.level === 'pq-hybrid') return 'verified';
+  // Valid hybrid card, but no pinned key: identity rests on TLS alone (README "Honest limits").
+  if (verdict.decision === 'warn' && verdict.level === 'pq-hybrid') return 'unpinned';
   if (verdict.level === 'classical-only') return verdict.decision === 'warn' ? 'classical' : 'refused';
   if (verdict.level === 'missing') return 'missing';
   if (verdict.level === 'unreachable') return 'error';

@@ -14,6 +14,7 @@
     },
     "./verify": "./src/verify.js",
     "./consent": "./src/consent.js",
+    "./pins": "./src/pins.js",
     "./dist/*": "./dist/*"
   },
   "files": [

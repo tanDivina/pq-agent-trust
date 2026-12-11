@@ -5,17 +5,26 @@
 //                   require="pq-hybrid" kids="kid1 kid2" checker="https://checker.example/check" compact>
 //
 // Attributes: src | card (card URL), origin, network, require, kids, checker, transport ("require-pq"),
-//   on-missing ("warn"), compact, open, theme ("light" | "dark"), label (accessible name prefix).
-// Reflected: state (loading | verified | classical | refused | missing | error), level, decision.
+//   on-missing ("warn"), tofu (pin the first key seen in localStorage, ratchet on rotation),
+//   compact, open, theme ("light" | "dark"), label (accessible name prefix).
+// Reflected: state (loading | verified | unpinned | classical | refused | missing | error), level, decision.
+// Without kids or tofu a valid card gives state "unpinned" (decision "warn"), never "verified".
 // Events: pq-verdict (detail: PeerVerdict), pq-error (detail: PeerVerdict, when the card could not be fetched).
 // API: el.verify() -> Promise<PeerVerdict>, el.verdict, el.card.
 //
 // Card content is untrusted: it only ever reaches the DOM through textContent.
 
 import { verifyPeer, shortKid } from './verify.js';
+import { createLocalPinStore, createMemoryPinStore } from './pins.js';
 import { buildRows, stateFor, STATE_TEXT } from './rows.js';
 import { MARKS, ROW_MARKS, CHEVRON } from './marks.js';
 import { CSS } from './styles.js';
+
+let sharedPinStore;
+function badgePinStore() {
+  if (!sharedPinStore) sharedPinStore = createLocalPinStore() || createMemoryPinStore();
+  return sharedPinStore;
+}
 
 const HTMLElementBase = typeof HTMLElement === 'undefined' ? class {} : HTMLElement;
 let uid = 0;
@@ -39,7 +48,7 @@ const TEMPLATE = `
 
 export class PQAgentBadge extends HTMLElementBase {
   static get observedAttributes() {
-    return ['src', 'card', 'origin', 'network', 'require', 'kids', 'checker', 'transport', 'on-missing', 'open', 'compact', 'label'];
+    return ['src', 'card', 'origin', 'network', 'require', 'kids', 'tofu', 'checker', 'transport', 'on-missing', 'open', 'compact', 'label'];
   }
 
   constructor() {
@@ -135,6 +144,7 @@ export class PQAgentBadge extends HTMLElementBase {
       origin,
       networks: this.getAttribute('network') || undefined,
       kids: this.getAttribute('kids') || undefined,
+      pinStore: this.hasAttribute('tofu') ? badgePinStore() : undefined,
       checker: this.getAttribute('checker') || undefined,
       policy: {
         require: this.getAttribute('require') || 'pq-hybrid',

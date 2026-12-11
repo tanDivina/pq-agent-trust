@@ -5,7 +5,7 @@
 // card whose bindings all match gives decision "refuse" (or "warn" where the
 // policy explicitly allows it).
 
-import { verifyCard } from '@pq-agent-trust/core';
+import { verifyCard, CARD_TYPE } from '@pq-agent-trust/core';
 import { sha256 } from '@noble/hashes/sha2.js';
 
 export const CARD_PATH = '/.well-known/pq-agent-card.json';
@@ -136,6 +136,14 @@ async function getBytes(fetchImpl, url, { max, timeoutMs, signal }) {
       const timedOut = ctl.signal.aborted && !(signal && signal.aborted);
       throw new FetchError('unreachable', timedOut ? `timed out after ${timeoutMs} ms` : `network error (${e?.message || e})`);
     }
+    // Redirects: only same-host https (or loopback http) targets, so the hashed bytes come from
+    // the host the card names. Browsers already block https -> http; Node and workers do not.
+    if (res.redirected || (typeof res.url === 'string' && res.url && !sameUrl(res.url, url))) {
+      const final = typeof res.url === 'string' ? res.url : '';
+      if (!final || !isAllowedUrl(final) || hostOf(final) !== hostOf(url)) {
+        throw new FetchError('blocked', `redirected to ${final || 'an unknown URL'}; only same-host https redirects are accepted`);
+      }
+    }
     if (res.status === 404 || res.status === 410) throw new FetchError('missing', `HTTP ${res.status}`, res.status);
     if (!res.ok) throw new FetchError('unreachable', `HTTP ${res.status}`, res.status);
     try {
@@ -152,6 +160,39 @@ async function getBytes(fetchImpl, url, { max, timeoutMs, signal }) {
 
 function parseJson(bytes) {
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+}
+
+/**
+ * Return the first duplicated member name in a JSON text, or null. JSON.parse keeps the last
+ * value of a duplicated name, other parsers keep the first, so a card with duplicates could
+ * show one name to us and another to someone else. RFC 8785 assumes I-JSON (RFC 7493), which
+ * forbids duplicates. Call only on text that JSON.parse already accepted.
+ * @returns {{ name: string } | null}
+ */
+export function findDuplicateKey(text) {
+  const stack = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      const top = stack[stack.length - 1];
+      if (top && top.keys && top.expectKey) {
+        const name = JSON.parse(text.slice(i, j + 1));
+        if (top.keys.has(name)) return { name };
+        top.keys.add(name);
+        top.expectKey = false;
+      }
+      i = j;
+    } else if (c === '{') stack.push({ keys: new Set(), expectKey: true });
+    else if (c === '[') stack.push({ keys: null });
+    else if (c === '}' || c === ']') stack.pop();
+    else if (c === ',') {
+      const top = stack[stack.length - 1];
+      if (top && top.keys) top.expectKey = true;
+    }
+  }
+  return null;
 }
 
 function hostOf(u) {
@@ -183,6 +224,7 @@ const CORE_REASONS = {
   'mldsa65-signature': 'The ML-DSA-65 signature does not verify',
   'key-rotation': 'The key rotation chain is broken',
   'trusted-kid': 'The card is signed by a key that is not pinned for this peer',
+  type: 'The document is not an agent card',
 };
 
 /**
@@ -193,7 +235,10 @@ const CORE_REASONS = {
  *   origin      peer origin URL (alternative to host).
  *   cardUrl     explicit card URL. Default https://<host>/.well-known/pq-agent-card.json
  *   networks    network name(s) to check the hash binding for. Default: every network in the card.
- *   kids        pinned kid(s). Empty: trust on first use (reported, not failed).
+ *   kids        pinned kid(s). When given they are the only trust anchor.
+ *   pinStore    pin store (pins.js) used when kids is empty: trust on first use, then pinned,
+ *               with a ratchet on key rotation. Without kids and without a store the best
+ *               possible decision is "warn": an unpinned signature proves no more than TLS.
  *   policy      see normalizePolicy().
  *   checker     readiness checker URL (service root or /check). Optional.
  *   now, fetch, timeoutMs, signal
@@ -202,7 +247,10 @@ const CORE_REASONS = {
  *   { decision: "allow"|"refuse"|"warn",
  *     level: "pq-hybrid"|"classical-only"|"invalid"|"missing"|"unreachable",
  *     reason, checks: {name, ok, detail, network?}[], host, cardUrl, card?, kid?, expires?, name?,
- *     readiness?, pinned: boolean, checkedAt }
+ *     readiness?, pinned: boolean, pinSource: "caller"|"store"|"first-use"|"none",
+ *     binding?: { siteBase, networks: string[]|null }, checkedAt }
+ *   binding = what the allow covers: the folder the runtime may load and the network names whose
+ *   files were hash-checked (null = card binds no network files). guardConsent enforces it.
  */
 export async function verifyPeer(opts = {}) {
   const fetchImpl = opts.fetch || globalThis.fetch?.bind(globalThis);
@@ -245,11 +293,18 @@ export async function verifyPeer(opts = {}) {
   let card;
   try {
     const bytes = await getBytes(fetchImpl, cardUrl, { max: CARD_MAX_BYTES, timeoutMs, signal: opts.signal });
+    let text;
     try {
-      card = parseJson(bytes);
+      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      card = JSON.parse(text);
     } catch {
       add('fetch', false, `${cardUrl} is not valid UTF-8 JSON`);
       return finish('refuse', 'invalid', 'The agent card is not valid JSON.');
+    }
+    const dup = findDuplicateKey(text);
+    if (dup) {
+      add('fetch', false, `${cardUrl} repeats the member name ${JSON.stringify(dup.name)} (not I-JSON, RFC 7493)`);
+      return finish('refuse', 'invalid', 'The agent card has duplicate member names, so different parsers could read different values.');
     }
     add('fetch', true, `${bytes.byteLength} bytes from ${cardUrl}`);
   } catch (e) {
@@ -261,17 +316,24 @@ export async function verifyPeer(opts = {}) {
           : `No post-quantum agent card was found for ${host}, and this site requires one.`);
     }
     if (e.kind === 'too-large') return finish('refuse', 'invalid', 'The agent card is larger than the 64 KB limit.');
+    if (e.kind === 'blocked') return finish('refuse', 'invalid', `The agent card address redirected away from ${host}.`);
     return finish('refuse', 'unreachable', `Could not fetch the agent card for ${host} (${e.message}).`);
   }
 
-  const kids = splitList(opts.kids);
+  const explicitKids = splitList(opts.kids);
+  const store = explicitKids.length ? null : (opts.pinStore || null);
+  let storedKids = [];
+  try { storedKids = store ? splitList(store.get(host)) : []; } catch { storedKids = []; }
+  const kids = explicitKids.length ? explicitKids : storedKids;
   base.pinned = kids.length > 0;
+  base.pinSource = explicitKids.length ? 'caller' : storedKids.length ? 'store' : store ? 'first-use' : 'none';
   base.card = card;
 
   // 2. Signatures (packages/core).
   const v = verifyCard(card, {
     now: opts.now,
     requireHybrid: policy.require === 'pq-hybrid',
+    expectedType: CARD_TYPE,
     ...(kids.length ? { trustedKids: kids } : {}),
   });
   checks.push(...v.checks);
@@ -283,7 +345,15 @@ export async function verifyPeer(opts = {}) {
     base.name = typeof card.name === 'string' ? card.name : (typeof card.label === 'string' ? card.label : undefined);
     base.expires = card.proof && typeof card.proof.expires === 'string' ? card.proof.expires : undefined;
   }
-  if (!kids.length && v.kid) add('pinning', true, `no pinned key for ${host}; trusting key ${shortKid(v.kid)} on first use`, { advisory: true });
+  if (!kids.length && v.kid) {
+    add('pinning', true, store
+      ? `first use: no key pinned for ${host} yet; key ${shortKid(v.kid)} is pinned ${store.persistent ? 'in this browser' : 'for this session'} if every check passes`
+      : `unpinned: no key is pinned for ${host}, so a valid signature proves no more than the TLS connection it came over`, { advisory: true });
+  } else if (v.valid && v.pinnedVia && v.pinnedVia !== v.kid) {
+    add('pinning', true, store
+      ? `key rotated: the pin for ${host} moves from ${shortKid(v.pinnedVia)} to ${shortKid(v.kid)} (ratchet)`
+      : `key rotated: replace the pin ${shortKid(v.pinnedVia)} with ${shortKid(v.kid)} for ${host}`, { advisory: true });
+  }
 
   if (!v.valid) {
     const failed = v.checks.find((c) => !c.ok);
@@ -310,6 +380,7 @@ export async function verifyPeer(opts = {}) {
   // 4. File bindings: manifest + network definitions, by SHA-256.
   const bind = await checkBindings({ card, host, siteBase, opts, fetchImpl, timeoutMs, add });
   if (!bind.ok) return finish('refuse', bind.level, bind.reason);
+  base.binding = { siteBase, networks: bind.networks };
 
   // 5. Transport (optional).
   let readiness;
@@ -336,10 +407,19 @@ export async function verifyPeer(opts = {}) {
     return finish('warn', 'classical-only',
       'The card is signed with Ed25519 only. Allowed by policy, but it is not protected against quantum attacks.', { readiness });
   }
+  const what = bind.files > 0
+    ? 'Post-quantum hybrid signature verified, and the published agent files match the card.'
+    : 'Post-quantum hybrid signature verified.';
+  if (!kids.length && !store) {
+    return finish('warn', 'pq-hybrid',
+      `${what} No key is pinned for ${host}, so this proves no more than the TLS connection; pin the key id to get post-quantum identity.`, { readiness });
+  }
+  try {
+    if (store && !kids.length) store.set(host, [v.kid]);
+    else if (store && v.pinnedVia && v.pinnedVia !== v.kid) store.set(host, [...new Set(storedKids.map((k) => (k === v.pinnedVia ? v.kid : k)))]);
+  } catch { /* a failing store must not turn an allow into a crash */ }
   return finish('allow', 'pq-hybrid',
-    bind.files > 0
-      ? 'Post-quantum hybrid signature verified, and the published agent files match the card.'
-      : 'Post-quantum hybrid signature verified.', { readiness });
+    base.pinSource === 'first-use' ? `${what} Key pinned on first use.` : what, { readiness });
 }
 
 async function checkBindings({ card, host, siteBase, opts, fetchImpl, timeoutMs, add }) {
@@ -358,7 +438,7 @@ async function checkBindings({ card, host, siteBase, opts, fetchImpl, timeoutMs,
 
   if (!site.manifest && nets.length === 0) {
     add('manifest-sha256', true, 'card binds no agent files (identity card only)', { advisory: true });
-    return { ok: true, files: 0 };
+    return { ok: true, files: 0, networks: null };
   }
 
   // The runtime always loads <site base>/agent-manifest.json, so that is what the card must bind.
@@ -374,7 +454,7 @@ async function checkBindings({ card, host, siteBase, opts, fetchImpl, timeoutMs,
     manifestBytes = await getBytes(fetchImpl, expectedManifest, fetchOpts);
   } catch (e) {
     add('manifest-sha256', false, `could not fetch ${expectedManifest}: ${e.message}`);
-    return { ok: false, level: e.kind === 'too-large' ? 'invalid' : 'unreachable', reason: `Could not fetch the agent manifest of ${host} to check it against the card.` };
+    return { ok: false, level: e.kind === 'too-large' || e.kind === 'blocked' ? 'invalid' : 'unreachable', reason: `Could not fetch the agent manifest of ${host} to check it against the card.` };
   }
   const mHash = sha256Hex(manifestBytes);
   const mExpected = String(site.manifest_sha256 || '').toLowerCase();
@@ -417,7 +497,7 @@ async function checkBindings({ card, host, siteBase, opts, fetchImpl, timeoutMs,
       bytes = await getBytes(fetchImpl, hoconUrl, fetchOpts);
     } catch (e) {
       add('network-sha256', false, `could not fetch ${hoconUrl}: ${e.message}`, { network: name });
-      return { ok: false, level: e.kind === 'too-large' ? 'invalid' : 'unreachable', reason: `Could not fetch the network file ${name} to check it against the card.` };
+      return { ok: false, level: e.kind === 'too-large' || e.kind === 'blocked' ? 'invalid' : 'unreachable', reason: `Could not fetch the network file ${name} to check it against the card.` };
     }
     const h = sha256Hex(bytes);
     const expected = String(net.sha256 || '').toLowerCase();
@@ -428,7 +508,7 @@ async function checkBindings({ card, host, siteBase, opts, fetchImpl, timeoutMs,
     }
     files += 1;
   }
-  return { ok: true, files };
+  return { ok: true, files, networks: nets.map((n) => String(n.name || '')) };
 }
 
 async function runChecker(fetchImpl, endpoint, host, signal) {
@@ -459,6 +539,7 @@ export function trustPeer(cardUrl, policy = {}, extra = {}) {
     kids: extra.kids ?? p.kids,
     networks: extra.networks ?? p.networks ?? p.network,
     checker: extra.checker ?? p.checker,
+    pinStore: extra.pinStore ?? p.pinStore,
     now: extra.now ?? p.now,
     fetch: extra.fetch,
     timeoutMs: extra.timeoutMs,

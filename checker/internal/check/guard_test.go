@@ -31,6 +31,9 @@ func TestIsPublicIP(t *testing.T) {
 		"::ffff:169.254.169.254": false,
 		"64:ff9b::a9fe:a9fe":     false, // NAT64 of 169.254.169.254
 		"2002:7f00:1::":          false, // 6to4 of 127.0.0.1
+		"::127.0.0.1":            false, // IPv4-compatible loopback
+		"::a9fe:a9fe":            false, // IPv4-compatible 169.254.169.254
+		"::ffff:0:a9fe:a9fe":     false, // SIIT 169.254.169.254
 		"2001:db8::1":            false,
 	}
 	for s, want := range cases {

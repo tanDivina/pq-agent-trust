@@ -3,8 +3,9 @@
 A post-quantum trust layer for the open agentic web. Before one website's agent loads another
 site's agent network, it checks a **PQ Agent Card**: a discovery document signed with a hybrid
 signature (Ed25519 + ML-DSA-65, NIST FIPS 204) that binds the SHA-256 of the peer's
-`agent-manifest.json` and `.network.json` files. A tampered, copied or classical-only peer is
-refused before its instructions reach the caller's model. A server-side checker reports whether
+`agent-manifest.json` and `.network.json` files. A tampered, re-signed, copied or classical-only
+peer is refused before its instructions reach the caller's model, as long as the caller pins the
+peer's key id (without a pin, a valid card is only a warning). A server-side checker reports whether
 the peer's TLS uses the hybrid post-quantum key exchange X25519MLKEM768.
 
 Entry for the [Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.com/)
@@ -122,7 +123,8 @@ is `invalid` (downgrade), never `classical-only`.
 | 5 Peer networks are untrusted input | The tampered supplier adds an instruction that phishes for payment card numbers. The hash and signature checks stop it before the model sees it. |
 | 6 Interoperability checks | Two-agent network, local site action, peer loaded from a second origin after consent, denied origin with a visible reason (refusals shown in chat and in a trace). |
 | 7 "Versioning integrity and publisher terms: hashes, caller pinning, signatures, re-consent when published artifacts change" | This is the extension we build: signed hashes of the published artifacts, caller pinning by key id, key rotation, expiry, re-verification on every call. |
-| Discovery (`.well-known`) | Card at `/.well-known/pq-agent-card.json`, optional pointer `pq_trust.card` in `agent-manifest.json`. The checker also reports an A2A card at `/.well-known/agent-card.json` if present. |
+| Discovery (`.well-known`) | Card at `/.well-known/pq-agent-card.json`, optional pointer `pq_trust.card` in `agent-manifest.json`, and both card URLs listed in the reference build's `.well-known/nsdeploy.json` (`pq_agent_card`, `a2a_agent_card`). |
+| 2.3 / A2A Agent Card (`/.well-known/agent-card.json`, JWS `signatures` over the JCS card) | Every hybrid demo site also publishes an A2A Agent Card signed by the same keys: two `AgentCardSignature` entries, `EdDSA` and `ML-DSA-65`, with the same `kid` (`packages/core` `signA2ACard` / `verifyA2ACard`). The checker classifies such a card as `pq-hybrid-claimed`. |
 
 The official validation script was not yet in the challenge repo on Dec 10 2026 (HEAD still
 a83e23a). Run it on every site when it lands.
@@ -131,17 +133,24 @@ a83e23a). Run it on every site when it lands.
 
 Works locally, verified Dec 10 2026 (`npm test`, `npm run e2e`):
 
-- All unit and integration tests: core 58, web 31, demo 13 Node tests; Go tests incl. local TLS
-  servers with and without X25519MLKEM768, SSRF guards and MCP.
-- The scripted buyer agent verifies Isla Cacao (pq-hybrid), refuses Quick Cacao (tampered: the
-  Ed25519 signature no longer verifies) and Old Mill (classical-only under `require: pq-hybrid`),
-  then signs an order draft. Under `classical-ok`, Old Mill becomes a warning.
+- All unit and integration tests: core 63, web 39, demo 19 Node tests; Go tests incl. local TLS
+  servers with and without X25519MLKEM768, SSRF guards and MCP; headless Chrome badge smoke test.
+- The scripted buyer agent verifies Isla Cacao (pq-hybrid), refuses Quick Cacao and Old Mill
+  (classical-only under `require: pq-hybrid`), then signs an order draft. Under `classical-ok`,
+  Old Mill becomes a warning. Quick Cacao is the realistic attack: someone who can edit files on
+  the host added a phishing line and re-signed the card with their own keys. Both signatures
+  verify; the buyer refuses it because the key is not the one it pinned (`trusted-kid`). An
+  unpinned verifier only gets a warning for it. The weaker attack (edit the hash, keep the old
+  signature) fails on the Ed25519 signature and is covered by tests.
 - The runtime's real consent card in headless Chrome: Allow on the tampered supplier returns
   `decline`; Always allow on the honest one returns `allow`.
 - The real checker against live hosts: cloudflare.com TLS 1.3, X25519MLKEM768, score 90,
   pq-partial (still accepts TLS 1.0/1.1); github.com X25519 only, score 40, classical. The cloud
   metadata address is blocked (403).
-- `<pq-agent-badge>` on each supplier page: verified, refused (invalid), refused (classical-only).
+- `<pq-agent-badge>` on each supplier page, pinned to the buyer's key ids: verified, refused
+  (invalid: key not pinned), refused (classical-only).
+- Every card expires 2027-02-01 (`PQAT_CARD_EXPIRES`); the build fails if a card would expire
+  before judging ends (2027-01-25). Each `dist/<site>/` gets a `.vercelignore`.
 
 Only works after deploy:
 
@@ -152,18 +161,26 @@ Only works after deploy:
 - The LLM assistant path needs a visitor's key (Otari or OpenRouter); it was tested by driving
   the consent hook, not with a real model.
 - Deploying needs: one static host per demo site with the real https base URLs in
-  `PQAT_BASE_*`, cards re-signed so they are valid through the judging window, keys kept outside
+  `PQAT_BASE_*`, built after Nov 3 2026 so the fixed 2027-02-01 expiry is within the 90-day limit, keys kept outside
   the repo (`PQAT_KEY_DIR`), the checker hosted (Cloud Run or similar) and its URL in
   `PQAT_CHECKER`, then a `curl` check that key and script paths return 404 on every domain.
 
 ## Honest limits
+
+- Post-quantum identity only holds when the caller pins the peer's key id
+  (`pq_trust.peers[host].kids`, the badge's `kids`, or a TOFU pin store), as the demo buyer does.
+  Without a pin, anyone who can serve files on the host, or impersonate it with a forged TLS
+  certificate, can sign a fresh card with new keys; the verifier then says `warn`, not `allow`.
+- Key rotation has no revocation. Someone holding a leaked old key can hand over to a key of
+  their own (a fork). Verifiers that still pin the old kid accept it while the handover is inside
+  its `notAfter` window (30 days by default, 90 at most); pin stores ratchet to the new kid as soon
+  as they see the real rotation, which closes it for them.
 
 - `@noble/post-quantum` is open source and our tests run NIST ACVP ML-DSA-65 vectors, but the
   library says it has not been independently audited.
 - After our check passes, the reference runtime fetches the peer's files again. A hostile host
   could serve different bytes the second time. Closing that needs a hook in the runtime.
 - On refusal the model only hears "The user declined"; the reason is shown to the visitor.
-- Key rotation proves continuity; there is no revocation list yet.
 - The checker grades the connection, not the certificate: public CAs do not issue ML-DSA TLS
   certificates yet.
 

@@ -13,6 +13,9 @@ import {
   fromBase64url,
   canonicalize,
   ALG_HYBRID,
+  CARD_TYPE,
+  createHandover,
+  ed25519Message,
 } from '../src/index.js';
 
 // TEST-ONLY deterministic keys (fixed seeds). Never use these anywhere else.
@@ -94,10 +97,16 @@ test('signing input is the JCS of the card plus proof metadata, without signatur
     proof: { alg: proof.alg, kid: proof.kid, created: proof.created, expires: proof.expires },
   });
   assert.equal(new TextDecoder().decode(signingInput(signed)), expected);
-  // both signatures cover exactly these bytes
+  assert.equal(rest.type, CARD_TYPE); // signCard adds the default card type
+  // both signatures cover exactly these bytes, domain separated by the document type
   const msg = new TextEncoder().encode(expected);
-  assert.equal(ed25519.verify(fromBase64url(proof.sigEd25519), msg, KEYS.ed25519.publicKey), true);
-  assert.equal(ml_dsa65.verify(fromBase64url(proof.sigMlDsa65), msg, KEYS.mldsa65.publicKey), true);
+  const edMsg = new Uint8Array([...new TextEncoder().encode(CARD_TYPE), 0, ...msg]);
+  assert.deepEqual(ed25519Message(CARD_TYPE, msg), edMsg);
+  assert.equal(ed25519.verify(fromBase64url(proof.sigEd25519), edMsg, KEYS.ed25519.publicKey), true);
+  assert.equal(ed25519.verify(fromBase64url(proof.sigEd25519), msg, KEYS.ed25519.publicKey), false);
+  const context = new TextEncoder().encode(CARD_TYPE);
+  assert.equal(ml_dsa65.verify(fromBase64url(proof.sigMlDsa65), msg, KEYS.mldsa65.publicKey, { context }), true);
+  assert.equal(ml_dsa65.verify(fromBase64url(proof.sigMlDsa65), msg, KEYS.mldsa65.publicKey), false);
 });
 
 test('tamper: changing any card field is detected', () => {
@@ -126,7 +135,7 @@ test('tamper: changing any card field is detected', () => {
 test('tamper: proof metadata is bound (created, expires, extra proof fields)', () => {
   const signed = sign();
   const muts = [
-    (p) => { p.expires = '2099-01-01T00:00:00.000Z'; },
+    (p) => { p.expires = '2027-01-20T12:00:00.000Z'; },
     (p) => { p.created = '2026-12-10T11:00:00.000Z'; },
     (p) => { p.note = 'added after signing'; },
   ];
@@ -345,4 +354,66 @@ test('signCard input validation', () => {
   // re-signing replaces an existing proof
   const twice = sign(sign(), KEYS);
   assert.equal(verify(twice).valid, true);
+});
+
+test('domain separation: a document of one type never passes as another', () => {
+  const offer = sign({ type: 'pq-agent-offer/v1', supplier: 'urn:x', unit_price: 1 });
+  const card = sign();
+  assert.equal(verify(offer, { expectedType: 'pq-agent-offer/v1' }).valid, true);
+  const asCard = verify(offer, { expectedType: CARD_TYPE });
+  assert.deepEqual(failed(asCard), ['type']);
+  const asOffer = verify(card, { expectedType: 'pq-agent-offer/v1', trustedKids: [card.proof.kid] });
+  assert.deepEqual(failed(asOffer), ['type']);
+  // relabelling the type breaks both signatures (type is in the JSON and in the domain prefix / context)
+  const relabeled = clone(card);
+  relabeled.type = 'pq-agent-offer/v1';
+  assert.ok(failed(verify(relabeled)).includes('ed25519-signature'));
+  // a missing or bad type is refused
+  const untyped = clone(card);
+  delete untyped.type;
+  assert.deepEqual(failed(verify(untyped)), ['type']);
+  assert.throws(() => sign({ type: 'bad type with spaces' }), /type/);
+});
+
+test('maximum validity: default 90 days, configurable', () => {
+  const long = sign(CARD, KEYS, { expiresAt: T0 + 120 * DAY });
+  const r = verify(long);
+  assert.deepEqual(failed(r), ['expires']);
+  assert.match(r.checks.find((c) => c.name === 'expires').detail, /exceeds the 90-day limit/);
+  assert.equal(verify(long, { maxValidityMs: 365 * DAY }).valid, true);
+  assert.equal(verify(sign(CARD, KEYS, { expiresAt: T0 + 90 * DAY })).valid, true);
+  // the reviewer's example: 1971 to 2099
+  const decades = signCard(CARD, KEYS, { createdAt: '1971-01-01T00:00:00Z', expiresAt: '2099-01-01T00:00:00Z' });
+  assert.equal(verifyCard(decades, { now: NOW }).valid, false);
+});
+
+test('key rotation: handover notAfter bounds the window and pinnedVia drives the ratchet', () => {
+  const v1 = sign();
+  const kid1 = v1.proof.kid;
+  const v2 = rotateCard(v1, KEYS, KEYS2, { createdAt: T0 + DAY, expiresAt: T0 + 31 * DAY });
+  const h = v2.keys.previousKeys[0].handover;
+  assert.equal(Date.parse(h.notAfter) - Date.parse(h.at), 30 * DAY);
+  const ok = verifyCard(v2, { now: T0 + 2 * DAY, trustedKids: [kid1] });
+  assert.equal(ok.valid, true);
+  assert.equal(ok.pinnedVia, kid1);
+  assert.equal(verifyCard(v2, { now: T0 + 2 * DAY, trustedKids: [v2.proof.kid] }).pinnedVia, v2.proof.kid);
+  // past notAfter the old pin no longer reaches the new key, but unpinned verification still passes
+  const v2b = rotateCard(v1, KEYS, KEYS2, { createdAt: T0 + DAY, expiresAt: T0 + 61 * DAY });
+  const stale = verifyCard(v2b, { now: T0 + 40 * DAY, trustedKids: [kid1] });
+  assert.deepEqual(failed(stale), ['trusted-kid']);
+  assert.match(stale.checks.find((c) => c.name === 'trusted-kid').detail, /notAfter/);
+  assert.equal(verifyCard(v2b, { now: T0 + 40 * DAY }).valid, true);
+  // notAfter is signed: extending it breaks the handover signature
+  const ext = clone(v2);
+  ext.keys.previousKeys[0].handover.notAfter = new Date(T0 + 80 * DAY).toISOString();
+  const reSigned = signCard(ext, KEYS2, { createdAt: T0 + DAY, expiresAt: T0 + 31 * DAY });
+  assert.deepEqual(failed(verifyCard(reSigned, { now: T0 + 2 * DAY })), ['key-rotation']);
+  // a handover window longer than 90 days is refused at creation
+  assert.throws(() => createHandover(KEYS, 'x', { at: T0, notAfter: T0 + 91 * DAY }), /90 days/);
+  // fork: someone holding the old key hands over to their own key. A verifier that still pins
+  // kid1 accepts it (documented limit); one that ratcheted to kid2 after seeing v2 refuses it.
+  const evil = generateKeys();
+  const fork = rotateCard(v1, KEYS, evil, { createdAt: T0 + 3 * DAY, expiresAt: T0 + 33 * DAY });
+  assert.equal(verifyCard(fork, { now: T0 + 4 * DAY, trustedKids: [kid1] }).valid, true);
+  assert.deepEqual(failed(verifyCard(fork, { now: T0 + 4 * DAY, trustedKids: [v2.proof.kid] })), ['trusted-kid']);
 });

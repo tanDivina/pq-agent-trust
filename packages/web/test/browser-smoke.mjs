@@ -72,7 +72,8 @@ files.set('/check', json({
 
 const card = (n) => `http://${host}/sites/${n}/.well-known/pq-agent-card.json`;
 const badges = `
-  <pq-agent-badge id="honest" src="${card('honest')}" checker="http://${host}/check" open></pq-agent-badge>
+  <pq-agent-badge id="honest" src="${card('honest')}" kids="${honest.card.keys.kid}" checker="http://${host}/check" open></pq-agent-badge>
+  <pq-agent-badge id="unpinned" src="${card('honest')}"></pq-agent-badge>
   <pq-agent-badge id="tampered" src="${card('tampered')}"></pq-agent-badge>
   <pq-agent-badge id="legacy" src="${card('legacy')}"></pq-agent-badge>
   <pq-agent-badge id="legacywarn" src="${card('legacy')}" require="classical-ok"></pq-agent-badge>
@@ -80,7 +81,7 @@ const badges = `
   <pq-agent-badge id="down" src="http://127.0.0.1:9/card.json"></pq-agent-badge>
   <pq-agent-badge id="copied" src="http://localhost:${server.address().port}/copied/card.json"></pq-agent-badge>
   <pq-agent-badge id="xss" src="${card('xss')}" open></pq-agent-badge>
-  <pq-agent-badge id="compact" src="${card('honest')}" compact></pq-agent-badge>`;
+  <pq-agent-badge id="compact" src="${card('honest')}" tofu compact></pq-agent-badge>`;
 const page = (script, theme) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>badge smoke</title>
 <style>body{font:15px system-ui;margin:24px;display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;background:${theme === 'dark' ? '#0e1013' : '#f6f7f9'}}</style>
 <script>window.__events=[];addEventListener('pq-verdict',e=>__events.push(['v',e.target.id,e.detail.decision]));addEventListener('pq-error',e=>__events.push(['e',e.target.id]));</script>
@@ -129,11 +130,12 @@ try {
       assert.deepEqual(s.down, ['error', 'unreachable', 'refuse']);
       assert.deepEqual(s.copied, ['refused', 'invalid', 'refuse']);
       assert.deepEqual(s.compact, ['verified', 'pq-hybrid', 'allow']);
+      assert.deepEqual(s.unpinned, ['unpinned', 'pq-hybrid', 'warn']);
     });
     await ok(`${label}: no page errors`, () => assert.deepEqual(errors, []));
     await ok(`${label}: events`, async () => {
       const ev = await pg.evaluate(() => window.__events);
-      assert.equal(ev.filter((e) => e[0] === 'v').length, 9);
+      assert.equal(ev.filter((e) => e[0] === 'v').length, 10);
       assert.deepEqual(ev.filter((e) => e[0] === 'e').map((e) => e[1]), ['down']);
     });
     await ok(`${label}: reasons, check rows, TLS row, live region`, async () => {
@@ -189,10 +191,10 @@ try {
     });
     if (path === '/iife.html') {
       await ok('CDN bundle: window.PQAgentTrust.trustPeer', async () => {
-        const r = await pg.evaluate(async (u) => {
-          const v = await window.PQAgentTrust.trustPeer(u, { require: 'pq-hybrid' });
+        const r = await pg.evaluate(async (u, kid) => {
+          const v = await window.PQAgentTrust.trustPeer(u, { require: 'pq-hybrid', kids: [kid] });
           return [v.decision, v.level, typeof window.PQAgentTrust.guardConsent, !!customElements.get('pq-agent-badge')];
-        }, card('honest'));
+        }, card('honest'), honest.card.keys.kid);
         assert.deepEqual(r, ['allow', 'pq-hybrid', 'function', true]);
       });
     }

@@ -33,7 +33,8 @@ If your site sends a Content-Security-Policy, add the peer origins and the check
 | `origin` | Peer origin. Without `src`, the card is fetched from `<origin>/.well-known/pq-agent-card.json`. With `src`, the card must still be bound to this origin (lets a card live on another host). |
 | `network` | Network name(s) whose file hash must match the card. Default: every network the card lists. |
 | `require` | `pq-hybrid` (default): refuse classical-only cards. `classical-ok`: show them as a warning. |
-| `kids` | Space separated pinned key ids. Without pins the badge says it is trusting the key on first use. |
+| `kids` | Space separated pinned key ids. Without `kids` or `tofu`, a valid card shows as "PQ signature valid, key not pinned" (state `unpinned`), never as verified. |
+| `tofu` | Trust on first use: pin the first verified key per host in `localStorage` and refuse a different key later; on a signed key rotation the pin moves to the new key (ratchet). Falls back to a per-page memory store when storage is blocked. |
 | `checker` | Readiness checker URL (service root or `/check`). Adds the PQ TLS row. |
 | `transport` | `require-pq` refuses peers whose TLS does not negotiate a post-quantum group. Default `report`. |
 | `on-missing` | `warn` to accept peers without a card (default refuse). |
@@ -47,7 +48,8 @@ Reflected by the element: `state`, `level`, `decision`.
 | `state` | Shown as | When |
 | --- | --- | --- |
 | `loading` | Checking agent | Fetch and verification running |
-| `verified` | Post-quantum verified | Both signatures valid, origin and file hashes match, policy met |
+| `verified` | Post-quantum verified | Both signatures valid, key pinned (`kids`) or pinned on first use (`tofu`), origin and file hashes match, policy met |
+| `unpinned` | PQ signature valid, key not pinned | Everything verifies, but no key is pinned, so the identity rests on TLS alone (decision `warn`) |
 | `classical` | Classical signature only | Valid Ed25519-only card and the policy is `classical-ok` |
 | `refused` | Not trusted / Refused: classical signature only | Tampered, expired, copied, unpinned, hash mismatch, or policy failure |
 | `missing` | No PQ agent card | The card URL returned 404 or 410 |
@@ -74,7 +76,7 @@ if (verdict.decision !== 'allow') console.log(verdict.reason);
 
 `trustPeer(cardUrl, policy?, extra?)` is a short form of `verifyPeer`. The policy object may also carry `kids`, `networks`, `checker` and `host`.
 
-`verifyPeer({ host | origin | cardUrl, networks?, kids?, policy?, checker?, now?, fetch?, timeoutMs?, signal? })` never throws and returns:
+`verifyPeer({ host | origin | cardUrl, networks?, kids?, pinStore?, policy?, checker?, now?, fetch?, timeoutMs?, signal? })` never throws and returns:
 
 ```ts
 {
@@ -82,9 +84,19 @@ if (verdict.decision !== 'allow') console.log(verdict.reason);
   level: 'pq-hybrid' | 'classical-only' | 'invalid' | 'missing' | 'unreachable',
   reason: string,                     // one plain sentence for UI and traces
   checks: { name, ok, detail, network?, advisory? }[],
-  host, cardUrl, card?, kid?, name?, expires?, pinned, readiness?, checkedAt, policy
+  host, cardUrl, card?, kid?, name?, expires?, pinned, readiness?, checkedAt, policy,
+  pinSource: 'caller' | 'store' | 'first-use' | 'none',
+  binding?: { siteBase, networks: string[] | null }   // what an allow covers (guardConsent enforces it)
 }
 ```
+
+Pinning decides how much a valid card proves:
+
+- `kids` given: the card's kid must be one of them, or reach one through a signed rotation still inside its handover window. Otherwise `refuse`.
+- `pinStore` given (`createLocalPinStore()` for `localStorage`, `createMemoryPinStore()` for a process): first use pins the kid after every check passes (`allow`), later uses must match it, and a valid rotation moves the pin to the new kid (ratchet), so a second successor of the old key is refused.
+- Neither: a fully valid card gives `warn` (level `pq-hybrid`), not `allow`. Without a pin, anyone who can serve files on the host (or impersonate it with a forged TLS certificate) can sign a fresh card with new keys, so the signature proves no more than TLS does.
+
+Cards are parsed strictly: duplicate member names are refused (I-JSON, RFC 7493), the `type` must be `pq-agent-card/v1` (an offer or order signed with the same keys is not accepted as a card), and redirects are only followed to https URLs on the same host.
 
 Policy (snake_case from `agent-manifest.json` `pq_trust.policy`, or camelCase): `require` (`pq-hybrid` | `classical-ok`), `on_missing_card` (`refuse` | `warn`), `transport` (`report` | `require-pq`), `reverify` (`session` | `every-call`). Unknown values fall back to the strict option.
 
@@ -109,13 +121,17 @@ const guard = guardConsent(booted.engine, {
 // guard.verdicts, guard.restore()
 ```
 
-It wraps `engine.onConsent`: the site's own consent card is shown first; only after the visitor allows does it fetch and verify the peer (so consent still comes before contact). A refusal returns `"decline"`. `"always"` is downgraded to `"allow"` under `reverify: "every-call"` or after a warning, so the check runs again next time. MCP consent passes through unless the host is listed in `peers`. `peers[host]` may give `card`, `kids` and `networks`.
+It wraps `engine.onConsent`: the site's own consent card is shown first; only after the visitor allows does it fetch and verify the peer (so consent still comes before contact). A refusal returns `"decline"`. `"always"` is downgraded to `"allow"` under `reverify: "every-call"` or after a warning, so the check runs again next time. MCP consent passes through unless the host is listed in `peers`. `peers[host]` may give `card`, `kids` and `networks`. Pass `pinStore` to pin peers that have no `kids` on first use.
+
+The consent info only names the host, so the guard also wraps `engine.resolveRemote`: the runtime may only load the folder the verified card names (`card.site.base`) and only the networks whose files were hash-checked. `https://peer.example/other/agent-manifest.json` or an unlisted network on the same host throws before it is fetched, and the runtime shows the error. `guard.bindings` holds the per-host record.
 
 ## Limits (stated honestly)
 
 - Time of check versus time of use: after an allow, the runtime fetches the manifest and network again. Default HTTP caching usually serves the same bytes, but a hostile peer could serve different bytes to the second request. Closing this needs an upstream runtime hook (see docs/ARCHITECTURE.md section 3).
 - When we decline, the reference runtime tells the model "The user declined". The real reason is in the badge, `onVerdict` and the trace.
-- Without pinned `kids` the first key seen is trusted (shown as a note on the badge). Rotation proves continuity; it does not revoke a leaked key.
+- Post-quantum identity only holds when the caller pins key ids (`kids`, `pq_trust.peers[host].kids`, or a TOFU pin store), as the demo buyer does. Unpinned, a valid card is only a `warn`.
+- TOFU trusts whatever key the first visit sees, and a `localStorage` pin is per browser profile.
+- Rotation proves continuity; it does not revoke a leaked key. Someone holding an old key can sign a handover to a key of their own (a fork). A verifier that still pins the old kid accepts that fork while the handover is inside its `notAfter` window (at most 90 days); pin stores ratchet to the new kid as soon as they see the real rotation, which closes it for them.
 - `@noble/post-quantum` (ML-DSA-65) has not been independently audited yet; `@noble/curves` and `@noble/hashes` have. The hybrid AND means a flaw in one algorithm alone does not let a card be forged. JavaScript cannot guarantee constant-time code; verification only handles public data.
 - The browser cannot see the TLS key exchange group. The TLS row comes from the checker service and is only as trustworthy as that service.
 
@@ -127,7 +143,7 @@ npm test               # node --test: verification, consent guard, badge row mod
 npm run test:browser   # headless Chrome smoke test of both bundles (needs puppeteer-core + Chrome)
 ```
 
-The build uses esbuild 0.28.2 (installed, or through `npx`). Sizes on Dec 10 2026: ESM minified 98.4 KB (34.9 KB gzip), classic script 98.9 KB (35.1 KB gzip), of which about 60 KB is the noble crypto.
+The build uses esbuild 0.28.2 (installed, or through `npx`). Sizes on Dec 10 2026: ESM minified 104.7 KB (37.1 KB gzip), classic script 105.1 KB (37.3 KB gzip), of which about 60 KB is the noble crypto.
 
 The browser test serves fictional peer sites from one loopback origin, signed at runtime with fresh keys (nothing stored). Set `PUPPETEER_MODULE=/abs/path/to/node_modules/puppeteer-core` if puppeteer is not installed in the repo, and `CHROME_PATH` if Chrome is not in a standard place. Pass `--shots <dir>` to save light and dark screenshots. Without a browser it prints `SKIP` and exits 0.
 

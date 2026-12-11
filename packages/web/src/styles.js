@@ -44,6 +44,7 @@ export const CSS = `
 :host([hidden]) { display: none; }
 :host([state="verified"]) { --_tone: var(--_ok); }
 :host([state="classical"]) { --_tone: var(--_warn); }
+:host([state="unpinned"]) { --_tone: var(--_warn); }
 :host([state="refused"]) { --_tone: var(--_bad); }
 :host([state="error"]) { --_tone: var(--_bad); }
 :host([state="missing"]) { --_tone: var(--_muted); }

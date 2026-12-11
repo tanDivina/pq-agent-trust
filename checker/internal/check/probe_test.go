@@ -241,6 +241,8 @@ func TestClassifyCard(t *testing.T) {
 		{map[string]any{"proof": map[string]any{"alg": "hybrid-ed25519-mldsa65", "sigEd25519": "x"}}, CardInvalid},
 		{map[string]any{"proof": map[string]any{"alg": "hybrid-ed25519-mldsa65", "sigEd25519": "x", "sigMlDsa65": "y"}}, CardPQHybridClaimed},
 		{map[string]any{"signatures": []any{map[string]any{"protected": "x"}}}, CardClassicalOnly},
+		{map[string]any{"signatures": []any{map[string]any{"protected": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpPU0UiLCJraWQiOiJrIn0"}}}, CardClassicalOnly},
+		{map[string]any{"signatures": []any{map[string]any{"protected": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpPU0UiLCJraWQiOiJrIn0"}, map[string]any{"protected": "eyJhbGciOiJNTC1EU0EtNjUiLCJ0eXAiOiJKT1NFIiwia2lkIjoiayJ9"}}}, CardPQHybridClaimed},
 		{map[string]any{"proof": "nope"}, CardUnsigned},
 	}
 	for i, c := range cases {

@@ -67,8 +67,10 @@ export function verdictState(verdict) {
   if (verdict.decision === "allow") return { state: "verified", mark: "verified", label: "Verified post-quantum" };
   if (verdict.level === "unreachable") return { state: "missing", mark: "missing", label: "Unreachable, refused" };
   if (verdict.level === "missing") return { state: "missing", mark: "missing", label: verdict.decision === "warn" ? "No card (warning)" : "No card, refused" };
+  if (verdict.decision === "warn" && verdict.level === "pq-hybrid") return { state: "classical", mark: "classical", label: "Signature valid, key not pinned (warning)" };
   if (verdict.decision === "warn") return { state: "classical", mark: "classical", label: "Classical only (warning)" };
   if (verdict.level === "classical-only") return { state: "refused", mark: "refused", label: "Refused: classical only" };
+  if ((verdict.checks || []).some((c) => c.name === "trusted-kid" && !c.ok)) return { state: "refused", mark: "refused", label: "Refused: key not pinned" };
   return { state: "refused", mark: "refused", label: "Refused: does not verify" };
 }
 

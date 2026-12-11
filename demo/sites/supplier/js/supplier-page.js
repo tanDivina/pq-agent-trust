@@ -1,5 +1,5 @@
 // Supplier page: show the signed offer and check this site's own card in the browser.
-import { verifyPeer, renderVerdict, el } from "./pqat.js";
+import { verifyPeer, renderVerdict, el, loadConfig } from "./pqat.js";
 import { Offer } from "./offer.js";
 
 async function showOffer() {
@@ -26,6 +26,9 @@ async function showOwnCard() {
   const base = new URL("../", import.meta.url);
   const manifest = await fetch(new URL("agent-manifest.json", base), { credentials: "omit" }).then((r) => r.json());
   const network = manifest.networks[0].name;
+  // The key the buyer directory pinned for this host at build time (js/pqat-config.json).
+  // A host that re-signs its card with another key shows as refused, not verified.
+  const pins = ((await loadConfig()).pins || {})[base.host] || [];
   if (window.customElements && customElements.get("pq-agent-badge")) {
     // The same drop-in badge any site can embed (packages/web).
     const badge = document.createElement("pq-agent-badge");
@@ -33,11 +36,13 @@ async function showOwnCard() {
     badge.setAttribute("origin", base.origin);
     badge.setAttribute("network", network);
     badge.setAttribute("require", "pq-hybrid");
+    if (pins.length) badge.setAttribute("kids", pins.join(" "));
+    else badge.setAttribute("tofu", "");
     badge.setAttribute("open", "");
     box.replaceChildren(badge);
     return;
   }
-  const verdict = await verifyPeer({ host: base.host, siteBase: base.href, networkName: network });
+  const verdict = await verifyPeer({ host: base.host, siteBase: base.href, networkName: network, pinnedKids: pins });
   box.replaceChildren(renderVerdict(verdict, { host: base.host }));
 }
 

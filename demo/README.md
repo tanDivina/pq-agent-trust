@@ -6,7 +6,7 @@ Four static open agentic websites in a fictional Caribbean town, Cayo Lumen:
 | --- | --- | --- | --- |
 | Cayo Lumen Chocolate Workshop (buyer) | http://localhost:8080/ | `cayo_cacao_buyer` (`buying_assistant` + `trust_officer`) | hybrid Ed25519 + ML-DSA-65 |
 | Isla Cacao Cooperative | http://127.0.0.1:8081/ | `isla_cacao_supplier` (`supplier_desk` + `offer_clerk`) | hybrid, untouched: **verified** |
-| Quick Cacao Traders | http://127.0.0.1:8082/ | `quick_cacao_supplier` | hybrid, then tampered with after signing: **refused** |
+| Quick Cacao Traders | http://127.0.0.1:8082/ | `quick_cacao_supplier` | tampered, then re-signed with an attacker's keys: **refused** by the pinned key id |
 | Old Mill Cacao | http://127.0.0.1:8083/ | `old_mill_cacao_supplier` | Ed25519 only: **refused** under `require: pq-hybrid`, warning under `classical-ok` |
 
 The buyer's agent asks the suppliers for a price on 100% cacao paste. Before it contacts
@@ -15,10 +15,19 @@ one, it fetches the supplier's PQ Agent Card, checks both signatures with
 hashes the supplier's `agent-manifest.json` and `.network.json` against the card. A
 trace panel shows every step.
 
-The tampered supplier is a documented attack (`scripts/make-forged.mjs`): after signing,
-a line that phishes for payment card numbers was added to its network file, and the
-card's hash was edited to match. The signature no longer verifies, so the buyer never
-loads those instructions.
+The tampered supplier is a documented attack (`scripts/make-forged.mjs`): someone who can
+edit files on that host added a line that phishes for payment card numbers to its network
+file, put the new hash in the card, and re-signed the card (and the offer and A2A card) with
+throwaway keys of their own. Both signatures are valid. The buyer refuses it anyway because
+the card is not signed by the key it pinned for Quick Cacao (check `trusted-kid`), so it never
+loads those instructions. An unpinned verifier, such as `check.html` for a host this site does
+not pin, would only show a warning: that is why pins matter. `make-forged.mjs --hash-only` runs
+the weaker attack (new hash, old signature), which fails on the Ed25519 signature.
+
+Pins come from the build: `pq_trust.peers[host].kids` in the buyer manifest, and the same kids
+in each site's `js/pqat-config.json`, which the check page and the supplier page badges use. In
+the demo the supplier pages read pins from their own config for convenience; a real directory
+would publish them from a host the supplier does not control.
 
 ## Run it
 
@@ -83,7 +92,10 @@ node scripts/headless-run.mjs --checker http://localhost:8090/check   # also a r
 Each `dist/<site>/` folder is a complete static site with a `vercel.json` (CORS on the
 public agent files). Deploy one project per site, build with the real https base URLs in
 the `PQAT_BASE_*` variables, so the cards, `allowed_peers`, partner URLs and pins match,
-and re-sign before the judging window (cards are valid 30 days). Keep keys outside the
+and check the expiry: every card, offer and A2A card expires at `PQAT_CARD_EXPIRES`
+(default `2027-02-01T00:00:00Z`), and the build fails if that is before 2027-01-25 (judging) or
+more than 90 days away (the verifier limit). Each `dist/<site>/` also gets a `.vercelignore`
+(scripts, env files, keys). Keep keys outside the
 repo for real deploys (`PQAT_KEY_DIR=~/.secrets/pq-agent-trust`). After deploying, `curl`
 `/.keys/buyer.json`, `/.env` and `/scripts/make-card.mjs` on each domain and confirm 404.
 
