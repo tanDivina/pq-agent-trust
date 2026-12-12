@@ -37,7 +37,7 @@ p { margin: 0 0 0.8em; }
 .topbar { background: var(--brand); color: #fff; }
 .topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 58px; flex-wrap: wrap; }
 .wordmark { color: #fff; font-weight: 700; text-decoration: none; letter-spacing: 0.01em; }
-.topbar nav { display: flex; gap: 18px; flex-wrap: wrap; }
+.topbar nav { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
 .topbar nav a { color: #f3e6d8; text-decoration: none; font-size: 0.95rem; }
 .topbar nav a[aria-current="page"], .topbar nav a:hover { color: #fff; text-decoration: underline; }
 .demo-flag { font-size: 0.8rem; border: 1px solid rgba(255,255,255,0.5); border-radius: 999px; padding: 2px 10px; }

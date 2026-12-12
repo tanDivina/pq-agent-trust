@@ -16,7 +16,11 @@
   <header class="topbar">
     <div class="wrap topbar-inner">
       <a class="wordmark" href="./">%%NAME%%</a>
-      <span class="demo-flag">Fictional demo supplier</span>
+      <nav aria-label="Demo">
+        <span class="demo-flag">Fictional demo supplier</span>
+        <a href="%%BUYER_URL%%">See all three verdicts</a>
+        <a href="https://github.com/tanDivina/pq-agent-trust" rel="noopener">Source</a>
+      </nav>
     </div>
   </header>
   <main class="wrap">
@@ -57,7 +61,7 @@
   </main>
   <footer class="footer">
     <div class="wrap">
-      <p>Part of the PQ Agent Trust demo, open source under Apache-2.0. %%NAME%% is fictional; prices are demo data.</p>
+      <p>Part of the <a href="%%BUYER_URL%%">PQ Agent Trust demo</a>, <a href="https://github.com/tanDivina/pq-agent-trust" rel="noopener">open source</a> under Apache-2.0. %%NAME%% is fictional; prices are demo data.</p>
     </div>
   </footer>
 </body>

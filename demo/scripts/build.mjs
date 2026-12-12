@@ -260,6 +260,7 @@ async function main() {
       STORY: data.story,
       TRUST_SHORT: trustShort,
       TRUST_LINE: trustLine,
+      BUYER_URL: SITES.buyer.base,
     };
     await copyTree(path.join(SITES_SRC, "shared"), dir, values);
     await copyTree(path.join(SITES_SRC, "supplier"), dir, values, { rename: { "supplier.hocon.tpl": `${data.network}.hocon` } });
