@@ -90,7 +90,7 @@ Quick Cacao and it only warns: that is why pins matter.
 ## Stage One: where each required part is
 
 The demo buyer site is an open agentic website under MVP Profile 0.3, built with the challenge's
-`agentify-website` skill (commit a83e23a). The three suppliers are too.
+`agentify-website` skill (commit 0fcb116, Dec 11 2026). The three suppliers are too.
 
 | Required | Where to see it |
 | --- | --- |
@@ -209,7 +209,7 @@ is `invalid` (downgrade), never `classical-only`.
 
 | Spec item | How this project uses it |
 | --- | --- |
-| 2.1 / 3.3 Open agentic website: manifest, resolved network JSON, runtime, chat UI, BYOK | Every demo site is built with the challenge's `agentify-website` skill (commit a83e23a), runtime copied unchanged, two-agent network, BYOK chat. `build_network.mjs --check` passes on every site with our optional `pq_trust` block; `check_partner.mjs` passes for all three suppliers from the buyer origin. |
+| 2.1 / 3.3 Open agentic website: manifest, resolved network JSON, runtime, chat UI, BYOK | Every demo site is built with the challenge's `agentify-website` skill (commit 0fcb116), runtime copied unchanged, two-agent network, BYOK chat. `build_network.mjs --check` passes on every site with our optional `pq_trust` block; `check_partner.mjs` passes for all three suppliers from the buyer origin. |
 | 3.2 Peer loading after consent | Our check runs inside `engine.onConsent`, after the runtime's own consent card, so nothing is fetched before the visitor allows it. A refused peer returns `"decline"` and the runtime never loads its network. "Always allow" is downgraded to a per-call allow when the policy re-verifies every call. |
 | 3.2 Peer policy (`allowed_peers`, closed mode) | Kept as is. `pq_trust.peers` adds per-peer pinned key ids and network names. |
 | 5 Peer networks are untrusted input | The tampered supplier adds an instruction that phishes for payment card numbers. The hash and signature checks stop it before the model sees it. |

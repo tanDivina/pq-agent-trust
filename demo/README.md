@@ -84,7 +84,7 @@ says so and shows no transport result.
   into `js/pqat-config.json` (`scenarios`); verdicts are never written there.
 - `../scripts/verify.mjs` (`npm run verify` at the root): the same verifier from a terminal.
 - `vendor/agentify-website/`: the challenge skill (runtime, build and check scripts,
-  templates) at cognizant-ai-labs/agentic-web commit `a83e23a`, Apache-2.0
+  templates) at cognizant-ai-labs/agentic-web commit `0fcb116` (Dec 11 2026), Apache-2.0
   (`vendor/agentify-website/LICENSE`).
 
 ## Tests

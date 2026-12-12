@@ -18,7 +18,8 @@ the runtime is edited. nsdeploy has no issue or pull request for this, so the ed
 here.
 
 With the edits, each action the site's settings file (`agent-manifest.json`) lists under
-`agentTools` becomes a `website_<name>` tool. Look-ups and undoable changes, such as
+`agentTools` becomes a `website_<name>` tool for the agents whose `tools` list name it.
+Look-ups and undoable changes, such as
 filling in the booking form, run without asking. Only actions the site marks
 `irreversible`, like a booking, wait for the visitor to confirm. The AI model cannot
 change these marks.
@@ -32,21 +33,30 @@ this site's model, within this site's step limit.
 Edited files. Each one has a line near its top saying that it was changed:
 
 - `runner.js` offers each local-only action listed in the manifest's `actions.agentTools`
-  as a `website_<name>` tool and runs it through the site's action registry. Actions with
-  the `irreversible` effect ask the visitor first. A partner network never gets this
-  site's actions. It gets only the actions its own bridge shares with this site that its
-  own `actions.agentTools` lists (`websiteToolRefusal`). Reads run in a frame on the
-  partner's origin. Writes run in the partner's own window, where the visitor confirms
-  them, so this page does not ask as well. A partner that shares none gets no note
-  telling it to report a missing integration. It also adds a `render_cruse` tool for forms and tables
-  in the chat. It stops a partner agent at the step limit `engine.js` passes. It checks a
-  partner call's limits before the consent card, so the visitor is never asked about a
-  call that would be skipped, and a call the visitor declines does not count.
+  as a `website_<name>` tool and runs it through the site's action registry. An agent gets
+  only the actions its own `tools` list names. The network file holds a toolbox agent for
+  each, such as `{"name": "website_add_to_cart", "toolbox": "website_add_to_cart"}`, as
+  in neuro-san; the build adds it when an agent lists the name alone. A network file
+  built before toolbox agents has none, and then each of its agents gets every action it
+  may call, as older runtimes gave them. An older runtime, without toolbox agents, stops
+  each agent that lists an action it may call with "Duplicate website tool". So a site
+  built with them can be called only by sites with this runtime. Actions with the
+  `irreversible` effect ask the visitor first. A partner network never gets this site's
+  actions. It gets only the actions its own bridge shares with this site that its own
+  `actions.agentTools` lists (`websiteToolRefusal`) and its own agents list. Reads run in
+  a frame on the partner's origin. Writes run in the partner's own window, where the visitor
+  confirms them, so this page does not ask as well. A partner that shares none gets no
+  note telling it to report a missing integration. It also adds a `render_cruse` tool for
+  forms and tables in the chat. It stops a partner agent at the step limit `engine.js`
+  passes. It checks a partner call's limits before the consent card, so the visitor is
+  never asked about a call that would be skipped, and a call the visitor declines does not
+  count.
 - `engine.js` passes the page's confirmation dialog to `runner.js`. It also runs a partner
   network on the visitor's model or, when the visitor picked none, on this site's
   front-agent model, and passes this site's step limit, so a partner network cannot choose
-  what the visitor pays for. Time the visitor spends on a consent card does not count
-  against the message's 90 seconds.
+  what the visitor pays for. Time the visitor spends on a consent card, the confirmation
+  dialog or the link prompt does not count against the message's 90 seconds, and they
+  are shown one at a time.
 - `cruse.js` accepts CRUSE replies without code fences and merges forms from several
   agents into one. It also tells agents about the `render_cruse` tool.
 - `ui.js` shows a time picker for `format: "time"` fields and option labels from
@@ -76,10 +86,27 @@ Edited files. Each one has a line near its top saying that it was changed:
   It lets the chat ask before a partner's window opens (`setActionWindowPrompt`). An
   action marked `confirmsInWindow` shows its own confirmation in that window, so the
   bridge skips its generic dialog.
-- `actions.js` keeps an action's `confirmsInWindow` mark.
+- `actions.js` keeps an action's `confirmsInWindow` mark, and its `slyData` policy (see
+  "Private context" below).
 - `hocon.js` stops with a parse error at a `}` inside an array, as when a `]` is
   missing, instead of looping until the page runs out of memory. This covers the site's
   own network files and the partner network files it runs.
+- `kernel.js` reads a `sly_data` rule in an `allow` block in all three of neuro-san's
+  forms: a list of field names, a dict that maps a field to `true`, `false` or a new
+  name, and `true` or `false`. nsdeploy's `filterSlyData` accepts only a list, so a dict
+  or boolean rule on a front agent makes every partner call fail. Any other rule, such as
+  a plain string, lets nothing through. As in neuro-san, `"*"` in a list names a field
+  called `*`; it does not let every field through.
+- `engine.js` and `runner.js` apply neuro-san's other two `sly_data` rules. When a
+  partner network is done, it sends back only the fields its front agent's
+  `allow.to_upstream` lets through, and the agent that called it keeps only the fields its
+  `allow.from_downstream` accepts. Without both rules, nothing comes back. The fields join
+  the caller's `sly_data`, never the text its model reads. The fields this site's front
+  agent's `allow.to_upstream` lets through come back to the page as the turn result's
+  `slyData`. As in neuro-san, the agent that calls a partner sets these rules and its
+  `allow.to_downstream`, not always the front agent. Also as in neuro-san, `kernel.js`
+  reads a plain `allow.sly_data` rule when the agent has no `allow.to_downstream`
+  `sly_data` rule. It sets only what goes to a partner, not what comes back.
 - `index.js` tells visitors that only actions that cannot be undone ask first, when the
   site offers `website_*` tools. Opening its "website actions connected" line lists the
   page's actions by name and marks the ones that ask first. It also finishes an
@@ -112,8 +139,28 @@ Edited files. Each one has a line near its top saying that it was changed:
   pass what they write as HTML, parse as HTML or load as a script through
   `trusted-types.js`, so the chat works under `require-trusted-types-for 'script'`. `ui.js`
   also escapes the provider links, the theme's logo address and the log's event names.
+- `actions.js`, `action-transport.js`, `runner.js`, `engine.js` and `ui.js` carry
+  private context for site actions; see "Private context" below.
+  `ui.js` also no longer sends nsdeploy's demo `backend_token` with every message.
 - `discovered-actions.js` fills its copy of a source page's form inside the parsed page,
   not the live page, so nothing in the form loads or runs.
+- `engine.js` and `runner.js` report a call to a partner network that fails while it runs
+  as a failed tool call, so the turn's events say `tool.failed`, not `tool.completed`.
+  The calling agent still reads `Error from <host>: ...` (`toolFailure`).
+
+Private context. A value such as a booking code can go to the visitor without any model
+seeing it, as neuro-san's sly_data does. No model request ever holds sly_data.
+
+- An action's definition may add `slyData: {reads: [...], writes: [...]}`, as a neuro-san
+  coded tool gets `sly_data`. The action gets only the keys it reads, in its call
+  context's `slyData`. It returns new values in its result's `sly_data` field. The runtime
+  keeps only the keys it writes and takes the field out before the model reads the result
+  (`actions.js`, `runner.js`). As in neuro-san, a key set to `null` changes nothing. Across
+  a bridge, the partner's own definition decides again (`action-transport.js`).
+- The chat keeps the keys its front agent's `allow.to_upstream` lets through, in memory
+  only, and sends them with each later message (`engine.js`). As neuro-san's client does,
+  it merges new values in and never drops a key; New chat clears them all. It shows each
+  new or changed value to the visitor in a "Private to you" note, as plain text (`ui.js`).
 
 Publisher-funded router. nsdeploy's runtime can run without a visitor key only on its
 mock router. Spec §4 ("Default inference") also allows a default router that the

@@ -80,7 +80,7 @@ How to work:
 - Give the total as quantity times the price per kg from the offer, and say the offer is signed by this site's key.
 {cruse_rules}
 """,
-            "tools": ["offer_clerk"]
+            "tools": ["website_get_offer", "offer_clerk"]
         },
         {
             "name": "offer_clerk",
@@ -105,7 +105,7 @@ How to work:
 - If the quantity is outside the limits or the place is not listed, say so.
 - Return the facts as short plain text. Do not ask the visitor questions yourself.
 """,
-            "tools": []
+            "tools": ["website_get_offer"]
         }
     ]
 }

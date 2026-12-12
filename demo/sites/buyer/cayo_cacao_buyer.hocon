@@ -99,6 +99,7 @@ How to work:
 {cruse_rules}
 """,
             "tools": [
+                "website_get_order_brief",
                 "trust_officer",
                 "http://127.0.0.1:8081/isla_cacao_supplier",
                 "http://127.0.0.1:8082/quick_cacao_supplier",
@@ -128,7 +129,7 @@ How to work:
 - If the log has no entry for a supplier, say it was not checked yet.
 - Return short plain text. Do not ask the visitor questions yourself.
 """,
-            "tools": []
+            "tools": ["website_get_trust_log", "website_get_order_brief"]
         }
     ]
 }

@@ -40,7 +40,8 @@ partners, each after its own card (`runtime/engine.js`, `_assertAllowedPeer`).
   and 90 s (`runtime/engine.js`, `runTurn`). The 90 s limit is checked when an agent or
   partner call starts; it does not stop one already running (`runtime/runner.js`,
   `consumeAgentBudget` and `consumeRemoteBudget`). Time the visitor spends on a consent
-  card does not count against it (`runtime/engine.js`, `requestConsent`). The runtime
+  card, the website-action confirmation or the link prompt does not count against it,
+  and they are shown one at a time (`runtime/engine.js`, `askVisitor`). The runtime
   also sets no timeout on a partner's files (`runtime/remote.js`, `fetchManifest` and
   `fetchText`, and `runtime/engine.js`, `_loadPublishedLinks`), so a partner that
   accepts the connection but never answers leaves the visitor's chat waiting until they
@@ -56,8 +57,11 @@ partners, each after its own card (`runtime/engine.js`, `_assertAllowedPeer`).
 - **Site tools.** A partner never gets the calling page's actions. It gets only the
   actions its own bridge shares with the visitor's page: actions in its
   `bridge/bridge-actions.js` with `availability: "bridge"`, the page's origin or `"*"` in
-  `callerOrigins`, and their names in the partner's own `actions.agentTools`
-  (`runtime/runner.js`, `websiteToolRefusal`). Each call runs the partner's own code on
+  `callerOrigins`, their names in the partner's own `actions.agentTools`
+  (`runtime/runner.js`, `websiteToolRefusal`), and only for the partner's agents that
+  list them as `website_<name>`. A partner network file built before toolbox agents
+  lists none, and then each of its agents gets every action its bridge shares
+  (`runtime/runner.js`, `buildToolTable`). Each call runs the partner's own code on
   the partner's origin (`runtime/action-transport.js`, `registerRemoteActions`).
   - A read runs in a new hidden frame.
   - A write, meaning any action that changes something (`effect: "write"` or
@@ -108,8 +112,12 @@ Do this for every site.
      facts the public page already shows, such as times, prices or a menu, suggest
      `"*"`. If not, if the owner is unsure, or if there is no answer (for example, the
      user skipped the checkpoint), keep the exact origins;
-   - keep its name in the manifest's `actions.agentTools`: a partner's agents get only
-     the actions listed there;
+   - keep its name in the manifest's `actions.agentTools`, and `website_<name>` in the
+     `tools` of each agent that calls it: a partner's agents get only the actions listed
+     in both. A site whose copy of `runtime/` is older than toolbox agents cannot call
+     this network: its runtime stops each agent that lists a shared action with
+     "Duplicate website tool". Tell the sites that call this one to copy the current
+     `runtime/`;
    - read nothing from the page: the bridge frame has none. Use the site's data and
      business code with a fresh store or the site's server, and for facts that only the
      page's HTML holds, fetch the page and parse it with `DOMParser`, as the template's
@@ -139,7 +147,8 @@ Do this for every site.
      generic dialog of the raw arguments;
    - return a reference, such as a code or an order number, and what was done, never the
      details the visitor typed. On Cancel, return `ok: false` with a reason;
-   - add its name to the manifest's `actions.agentTools`. The page has no action of that
+   - add its name to the manifest's `actions.agentTools`, and list `website_<name>` in the
+     `tools` of the agent who calls it. The page has no action of that
      name, so the site's tests must accept a name that only the bridge shares.
 
    The window starts a fresh store, like a fresh page, so it cannot see what the visitor

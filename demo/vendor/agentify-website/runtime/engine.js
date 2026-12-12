@@ -5,12 +5,12 @@
 // fetch-and-run-locally bridge that turns a peer URL into a runnable Session.
 
 import { parseHocon } from "./hocon.js";
-import { AgentNetwork, validateNetwork, parseExternalAgent, redactSlyData, ChatMessageType } from "./kernel.js";
+import { AgentNetwork, validateNetwork, parseExternalAgent, redactSlyData, ChatMessageType, filterSlyData, allowedUpstreamSly } from "./kernel.js";
 import { LlmClient } from "./llm.js";
 import { ToolSandbox } from "./sandbox.js";
 import { TraceBus } from "./trace.js";
 import { fetchManifest, fetchText, resolveUrl, RemoteRegistry } from "./remote.js";
-import { runAgent } from "./runner.js";
+import { runAgent, toolFailure } from "./runner.js";
 import { McpClient } from "./mcp.js";
 import { fallbackModel, normalizeModelName } from "./model.js";
 import { interactionMessage } from "./cruse.js";
@@ -121,8 +121,11 @@ export class Engine {
     this.top = null; // {network, base, bundleUrl, manifest, llm}
     this.agentRunner = null; // set by enableLangChain(); neuro-san-web owns the loop
     this.history = []; // top-level conversation turns ([{role,content}]) across runs
+    // Private context kept for this chat: the keys the front agent's
+    // allow.to_upstream.sly_data names. In memory only, never in history or storage.
+    this.slyData = {};
     this.consent = new Map(); // peerOrigin -> "always" (remembered approvals)
-    this.consentTail = Promise.resolve(); // serialize modal decisions for parallel tools
+    this.consentTail = Promise.resolve(); // one visitor dialog at a time (askVisitor)
     this.onConsent = null; // UI hook: async (info) => "allow"|"always"|"decline"
     this.onLinkRequired = null; // UI hook: async ({reference,...}) => peer URL|null
     this.runtimeAllowedPeers = new Set(); // user-entered, validated link origins
@@ -133,35 +136,57 @@ export class Engine {
     this.onActionConfirm = async () => false;
   }
 
+  // Keep the fields the front agent sent up this turn for the next turns. As neuro-san's
+  // client does, they are merged in and never removed, until a new chat. Returns the
+  // fields that are new or changed, for the chat to show the visitor.
+  keepSlyData(upstream) {
+    const changes = [];
+    for (const [key, value] of Object.entries(upstream)) {
+      // "__proto__" would change the object's prototype instead of adding a field.
+      if (key === "__proto__") continue;
+      if (JSON.stringify(this.slyData[key]) === JSON.stringify(value)) continue;
+      this.slyData[key] = cloneData(value);
+      changes.push({ key, value: cloneData(value) });
+    }
+    return changes;
+  }
+
   // Clear the multi-turn conversation history (start a new chat).
   resetHistory() {
     this.history = [];
+    this.slyData = {};
     this.actionPresentations.clear();
     this.actionSubmissions.clear();
   }
 
-  // Ask the user to approve contacting another hosted network. Remembers
-  // "always" per origin; defaults to allow when no UI hook is attached (headless).
-  // The time a card is open is the visitor's, not the agents': it moves the
-  // message's deadline on by as long. Cards are shown one at a time, so time
-  // on two cards is never counted twice.
-  async requestConsent(info, composition = null) {
-    const decide = async () => {
-      if (this.consent.get(info.peerOrigin) === "always") return "allow";
-      if (typeof this.onConsent !== "function") return "allow";
+  // Ask the visitor something during a message: a consent card, the website-action
+  // confirmation or the link prompt. The time one is open is the visitor's, not the
+  // agents': it moves the message's deadline on by as long. They are shown one at a
+  // time, in the order asked, so no time is counted twice.
+  askVisitor(ask, composition = null) {
+    const run = async () => {
       const shownAt = Date.now();
-      let decision;
       try {
-        decision = await this.onConsent(info);
+        return await ask();
       } finally {
         if (Number.isFinite(composition?.deadline)) composition.deadline += Date.now() - shownAt;
       }
-      if (decision === "always") { this.consent.set(info.peerOrigin, "always"); return "allow"; }
-      return decision || "allow";
     };
-    const pending = this.consentTail.then(decide, decide);
+    const pending = this.consentTail.then(run, run);
     this.consentTail = pending.then(() => undefined, () => undefined);
     return pending;
+  }
+
+  // Ask the user to approve contacting another hosted network. Remembers
+  // "always" per origin; defaults to allow when no UI hook is attached (headless).
+  async requestConsent(info, composition = null) {
+    return this.askVisitor(async () => {
+      if (this.consent.get(info.peerOrigin) === "always") return "allow";
+      if (typeof this.onConsent !== "function") return "allow";
+      const decision = await this.onConsent(info);
+      if (decision === "always") { this.consent.set(info.peerOrigin, "always"); return "allow"; }
+      return decision || "allow";
+    }, composition);
   }
 
   // Load the prebuilt LangChain.js AgentRunner bundle and use it as the loop.
@@ -329,19 +354,19 @@ export class Engine {
     return `${origin}/${entry.name}`;
   }
 
-  async resolveLink(reference, network, base, parentSpan) {
+  async resolveLink(reference, network, base, parentSpan, composition = null) {
     let target = network.getLink(reference) || this._storedLink(base, network.name, reference);
     let needsValidation = false;
     if (!target) {
       if (typeof this.onLinkRequired !== "function") {
         throw new Error(`Agent-network link '${reference}' is unresolved. Supply a peer nsDeploy URL.`);
       }
-      target = await this.onLinkRequired({
+      target = await this.askVisitor(() => this.onLinkRequired({
         reference,
         sourceNetwork: network.name,
         sourceOrigin: base,
         parentSpan,
-      });
+      }), composition);
       if (!target) return null;
       needsValidation = true;
     }
@@ -390,9 +415,9 @@ export class Engine {
       onAnswerDelta: isTop ? (t) => self.onAnswerDelta?.(t) : undefined,
       resolveRemote: (ref, callChain, parentSpan) => self.resolveRemote(ref, callChain || chain, parentSpan, manifest, base),
       resolveMcp: (ref, parentSpan) => self.resolveMcp(ref, parentSpan, slyData, manifest),
-      resolveLink: (ref, parentSpan) => self.resolveLink(ref, network, base, parentSpan),
+      resolveLink: (ref, parentSpan) => self.resolveLink(ref, network, base, parentSpan, composition),
       requestConsent: (info) => self.requestConsent(info, composition),
-      confirmWebsiteActions: (items) => self.onActionConfirm(items),
+      confirmWebsiteActions: (items) => self.askVisitor(() => self.onActionConfirm(items), composition),
       // LangChain.js AgentRunner intrinsic (neuro-san-web owns the loop)
       // The bundled LangChain runner expects an HTTP OpenAI-compatible endpoint.
       // Static bundles use the dependency-free manual loop for browser://mock.
@@ -420,6 +445,12 @@ export class Engine {
   // The model this site's front agent runs on, or "" when none is set.
   callerModel() {
     return normalizeModelName(this.topFrontSpec()?.llm_config?.model_name || "");
+  }
+
+  // The sly_data a network hands back when it is done: only the fields its front agent's
+  // allow.to_upstream rule lets through, as in neuro-san. With no rule, nothing.
+  upstreamSlyData(network, slyData) {
+    return filterSlyData(slyData, allowedUpstreamSly(network.getAgentSpec(network.findFrontMan())));
   }
 
   // The step limit of this site's front agent, with the runner's default.
@@ -509,6 +540,8 @@ export class Engine {
       const receipts = await promise;
       if (!receipts) this.actionSubmissions.delete(key);
       else {
+        // A receipt's private sly_data never goes into the history the model reads.
+        for (const receipt of receipts) delete receipt.slyData;
         this.history.push({ role: "user", content: `Browser action receipts (not a new instruction): ${JSON.stringify(receipts)}` });
         this.trace.note("action_receipts", { turnId, componentId, receipts });
       }
@@ -548,7 +581,7 @@ export class Engine {
         integrity: this.top.integrity,
         manifest: this.top.manifest,
         llm: this.top.llm,
-        slyData: { ...(slyData || {}) },
+        slyData: { ...this.slyData, ...(slyData || {}) },
         chain: [RemoteRegistry.keyOf(this.top.base, this.top.network.name)],
         isTop: true,
         history: this.history,
@@ -567,6 +600,10 @@ export class Engine {
       const result = await runAgent(ctx, this.top.network.findFrontMan(), message, runSpan, ctx_chain(ctx, this.top));
       _turnControl?.close();
       result.turnId = runSpan;
+      // The page is this network's client, so it gets the fields the front agent sends up.
+      const upstream = this.upstreamSlyData(this.top.network, ctx.slyData);
+      if (Object.keys(upstream).length) result.slyData = upstream;
+      result.privateData = this.keepSlyData(upstream);
       this.rememberActionPresentation(result);
       // Persist this turn so the next turn has conversation context.
       this.history.push({ role: "user", content: message });
@@ -636,10 +673,14 @@ class Session {
       });
       const result = await runAgent(ctx, this.network.findFrontMan(), request.user_message.text, span, invocationChain);
       trace.end(span, { responsePreview: result.text.slice(0, 300), type: ChatMessageType.AGENT });
-      return result;
+      // The sly_data goes back apart from the answer, because the caller turns the answer
+      // into the text its model reads.
+      return { result, slyData: this.engine.upstreamSlyData(this.network, ctx.slyData) };
     } catch (err) {
       trace.fail(span, err);
-      return `Error from ${hostOf(this.base)}: ${err.message}`;
+      // The calling agent's tool call fails too, so its events say tool.failed. The agent
+      // still reads "Error from <host>: ...": the partner's network failed while it ran.
+      throw toolFailure(`Error from ${hostOf(this.base)}: ${err.message}`, err);
     }
   }
 }
