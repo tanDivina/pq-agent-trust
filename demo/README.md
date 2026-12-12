@@ -38,7 +38,10 @@ npm run build               # keys in demo/.keys/ (gitignored), cards signed, ne
 npm run serve               # four sites on loopback; add -- --log to print every request
 ```
 
-Open http://localhost:8080/ and press **Ask the suppliers**. No AI key is needed for
+Open http://localhost:8080/. The home page checks the three suppliers as it loads and
+shows them side by side: what was done to each site, the verdict, the deciding check and,
+for the tampered one, the planted line read from the file its host serves. **Ask the
+suppliers** runs the exchange again with your quantity and policy. No AI key is needed for
 that part. `check.html` checks any agent site: card verification in the browser plus the
 TLS readiness report from `checker/` (start it with `PORT=8090 go run ./cmd/pqcheck serve`
 in `checker/`, or set another URL on the page). When the checker is unreachable, the page
@@ -74,7 +77,12 @@ says so and shows no transport result.
 - `scripts/make-card.mjs`: keys (`--keys-only`) and card signing. Card format:
   ARCHITECTURE.md 2.1, plus an `offers` list (see SPEC.md contract notes).
 - `scripts/make-forged.mjs`, `scripts/build.mjs`, `scripts/serve.mjs`,
-  `scripts/headless-run.mjs`.
+  `scripts/headless-run.mjs` (`--local-dist` checks a production build before deploy).
+  A rebuild keeps each `dist/<site>/.vercel` link folder.
+- `src/board.js`: the pure logic behind the home page's verdict board (deciding check,
+  planted-line lookup, transport facts). The build writes what was done to each supplier
+  into `js/pqat-config.json` (`scenarios`); verdicts are never written there.
+- `../scripts/verify.mjs` (`npm run verify` at the root): the same verifier from a terminal.
 - `vendor/agentify-website/`: the challenge skill (runtime, build and check scripts,
   templates) at cognizant-ai-labs/agentic-web commit `a83e23a`, Apache-2.0
   (`vendor/agentify-website/LICENSE`).

@@ -12,6 +12,7 @@ export { guardConsent } from "./guard-consent.js";
 export { runScriptedDemo, SupplierAgent } from "./agents.js";
 export { Trace, TrustLog } from "./trace.js";
 export { mark, el, renderPill, renderVerdict, mountTrace, verdictState } from "./ui.js";
+export { boardEntry, findInstructionLine, transportFacts, transportHeadline } from "./board.js";
 
 export const trace = new Trace();
 export const trustLog = new TrustLog();

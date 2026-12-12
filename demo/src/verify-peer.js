@@ -137,8 +137,21 @@ export async function verifyPeer({
 /**
  * Ask the readiness checker about a URL. Returns { ok: true, report } or
  * { ok: false, error } with a plain sentence. Never invents a result.
+ * With retryOnRateLimit, an HTTP 429 is tried once more after a short wait.
  */
-export async function fetchReadiness(checkerUrl, targetUrl, { fetchImpl = globalThis.fetch } = {}) {
+export async function fetchReadiness(checkerUrl, targetUrl, { fetchImpl = globalThis.fetch, retryOnRateLimit = false, onWait = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const first = await askChecker(checkerUrl, targetUrl, fetchImpl);
+  // The checker allows a few fresh checks per address at a time. One patient retry is
+  // enough for a visitor who clicked quickly; a second refusal is reported as it is.
+  if (!retryOnRateLimit || first.ok || first.status !== 429) return first;
+  try { onWait(RATE_LIMIT_WAIT_MS); } catch { /* a status line must never change the result */ }
+  await sleep(RATE_LIMIT_WAIT_MS);
+  return askChecker(checkerUrl, targetUrl, fetchImpl);
+}
+
+const RATE_LIMIT_WAIT_MS = 11000;
+
+async function askChecker(checkerUrl, targetUrl, fetchImpl) {
   let url;
   try {
     url = new URL(checkerUrl);

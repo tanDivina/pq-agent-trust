@@ -5,6 +5,12 @@
 //
 // Needs a local Chrome (CHROME_PATH, or the default macOS/Linux install paths) and a
 // build (npm run build). Starts the local servers itself.
+//
+// --local-dist checks a production build before it is deployed: build with the real
+// PQAT_BASE_* URLs, then run this with the same env. Chrome is told to answer every request
+// to those four origins from dist/ (through the local servers), so the pages, cards and pins
+// under test are the new ones, not what is live. Requests to anything else (the readiness
+// checker, for one) go out for real.
 
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -20,6 +26,7 @@ const arg = (name, fallback) => {
 };
 const OUT = arg("out", path.join(DEMO_DIR, ".headless"));
 const CHECKER = arg("checker", "");
+const LOCAL_DIST = args.includes("--local-dist");
 const CHROME = process.env.CHROME_PATH || [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/usr/bin/google-chrome",
@@ -30,6 +37,30 @@ const failures = [];
 function expect(ok, message) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${message}`);
   if (!ok) failures.push(message);
+}
+
+/** Answer requests to the configured site origins from the local servers (see --local-dist). */
+async function serveOriginsFromDist(page) {
+  const ports = new Map(Object.values(SITES).map((site) => [new URL(site.base).origin, site.port]));
+  await page.setRequestInterception(true);
+  page.on("request", async (request) => {
+    let url;
+    try {
+      url = new URL(request.url());
+    } catch {
+      return request.continue();
+    }
+    const port = ports.get(url.origin);
+    if (!port) return request.continue();
+    try {
+      const local = await fetch(`http://127.0.0.1:${port}${url.pathname}${url.search}`, { method: request.method() === "OPTIONS" ? "OPTIONS" : "GET" });
+      const headers = Object.fromEntries(local.headers);
+      delete headers["content-length"];
+      await request.respond({ status: local.status, headers, body: Buffer.from(await local.arrayBuffer()) });
+    } catch (error) {
+      await request.abort().catch(() => {});
+    }
+  });
 }
 
 async function main() {
@@ -46,12 +77,50 @@ async function main() {
       if (m.type() === "error") errors.push(`console: ${m.text()}`);
     });
 
-    // 1. Scripted demo, default policy.
-    await page.goto(SITES.buyer.base, { waitUntil: "networkidle0" });
+    if (LOCAL_DIST) {
+      await serveOriginsFromDist(page);
+      console.log(`      --local-dist: ${Object.values(SITES).map((s) => new URL(s.base).origin).join(", ")} answered from dist/`);
+    }
+
+    // 0. First impression: the page checks the three suppliers on load, with no click.
+    await page.goto(SITES.buyer.base, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("body[data-demo]", { timeout: 60000 });
+    const hero = await page.$eval("h1", (e) => e.textContent);
+    console.log(`      hero: "${hero}"`);
+    const statSource = await page.$eval(".stat-source a", (e) => e.href);
+    expect(statSource === "https://csrc.nist.gov/pubs/ir/8547/final", `sourced stat links to NIST IR 8547 (${statSource})`);
+    await page.waitForSelector("body[data-board=done]", { timeout: 60000 });
+    const columns = await page.$$eval("#demo-suppliers .board-col", (nodes) => nodes.map((n) => ({
+      name: n.querySelector("h3").textContent,
+      state: n.dataset.board,
+      pill: n.querySelector(".pill").textContent,
+      check: n.querySelector(".board-check").textContent,
+      proof: n.querySelector(".board-proof blockquote")?.textContent || "",
+      tls: n.querySelector(".board-tls")?.textContent || "",
+    })));
+    for (const c of columns) console.log(`      board: ${c.name.padEnd(24)} ${c.pill.padEnd(26)} ${c.check}${c.tls ? `\n             ${c.tls}` : ""}`);
+    expect(columns.length === 3 && columns.map((c) => c.state).join() === "verified,refused,refused", "verdict board filled in on load: verified, refused, refused");
+    expect(/trusted-kid: fail/.test(columns[1].check) && /hybrid-required: fail/.test(columns[2].check), "board names the deciding check for each refusal");
+    expect(/payment card number/.test(columns[1].proof), `board shows the planted line, read from Quick Cacao's served network file: "${columns[1].proof.slice(0, 60)}..."`);
+    const verifySteps = await page.$$eval("#verify-steps pre.cmd", (n) => n.map((e) => e.textContent));
+    expect(verifySteps.length >= 3 && verifySteps.every((t) => !/undefined|null/.test(t)), `verify-it-yourself shows ${verifySteps.length} copy-and-paste commands`);
+    const transport = await page.$eval("#board-transport", (e) => (e.hidden ? "" : e.textContent));
+    if (transport) console.log(`      transport: ${transport.slice(0, 200)}`);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow <= 0, `home page has no sideways scroll at 1360 px (overflow ${overflow} px)`);
+    await page.setViewport({ width: 390, height: 800 });
+    const narrow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(narrow <= 0, `home page has no sideways scroll at 390 px (overflow ${narrow} px)`);
+    await page.setViewport({ width: 1360, height: 1000 });
+    await page.screenshot({ path: path.join(OUT, "0-first-screen.png") });
+
+    // 1. Scripted demo, default policy, run again by hand.
+    await page.waitForNetworkIdle({ idleTime: 500, timeout: 60000 }).catch(() => {});
     const status = await page.$eval("#assistant-status", (e) => e.textContent);
     expect(/needs your own AI provider key|connected/i.test(status), `assistant booted: "${status.slice(0, 70)}..."`);
+    await page.waitForFunction(() => !document.querySelector("#demo-run").disabled, { timeout: 60000 });
     await page.click("#demo-run");
-    await page.waitForSelector("body[data-demo]", { timeout: 60000 });
+    await page.waitForFunction(() => document.body.dataset.demo && !document.querySelector("#demo-run").disabled, { timeout: 60000 });
     const outcome = await page.evaluate(() => window.__pqatOutcome);
     for (const v of outcome.verdicts) console.log(`      ${v.label.padEnd(24)} ${v.decision.padEnd(7)} ${v.level.padEnd(15)} ${v.reason}`);
     const d = Object.fromEntries(outcome.verdicts.map((v) => [v.label, v]));
@@ -65,9 +134,8 @@ async function main() {
 
     // 2. Same, classical-ok policy.
     await page.select("#demo-policy", "classical-ok");
-    await page.evaluate(() => delete document.body.dataset.demo);
     await page.click("#demo-run");
-    await page.waitForSelector("body[data-demo]", { timeout: 60000 });
+    await page.waitForFunction(() => document.body.dataset.demo && !document.querySelector("#demo-run").disabled, { timeout: 60000 });
     const o2 = await page.evaluate(() => window.__pqatOutcome);
     const old = o2.verdicts.find((v) => v.label === "Old Mill Cacao");
     expect(old.decision === "warn", "classical-ok: Old Mill shown as a warning");
@@ -144,9 +212,9 @@ async function main() {
     }
 
     // Expected: the unreachable or refusing checker, 404 probes, and public hosts without CORS on card paths.
-    const relevant = errors.filter((e) => !/favicon|net::ERR_CONNECTION_REFUSED|net::ERR_FAILED|status of 40[04]|blocked by CORS policy/.test(e));
+    const relevant = errors.filter((e) => !/favicon|net::ERR_CONNECTION_REFUSED|net::ERR_FAILED|status of 40[04]|status of 429|blocked by CORS policy/.test(e));
     expect(relevant.length === 0, `no page errors${relevant.length ? `: ${relevant.join(" || ")}` : ""}`);
-    if (errors.length !== relevant.length) console.log(`      (ignored ${errors.length - relevant.length} expected network errors: unreachable checker or 404 probes)`);
+    if (errors.length !== relevant.length) console.log(`      (ignored ${errors.length - relevant.length} expected network errors: unreachable or rate-limited checker, 404 probes)`);
   } finally {
     await browser.close();
     await server.close();

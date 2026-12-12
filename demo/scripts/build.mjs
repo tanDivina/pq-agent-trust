@@ -31,6 +31,9 @@ const TEXT_EXT = new Set([".html", ".json", ".hocon", ".js", ".css", ".tpl", ".s
 const quiet = process.argv.includes("--quiet");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const JUDGING_SAFE_UNTIL = Date.parse("2027-01-25T00:00:00Z");
+const REPO_URL = "https://github.com/tanDivina/pq-agent-trust";
+/** Host link folders (vercel link) and their .gitignore live in dist/<site>/ and survive a rebuild. */
+const KEEP_IN_DIST = [".vercel", ".gitignore"];
 
 /** One expiry for every card in this build (see the header). */
 export function cardExpiry(now = Date.now(), env = process.env) {
@@ -144,9 +147,46 @@ async function writeSiteExtras(siteDir, config) {
   await writeFile(path.join(siteDir, ".vercelignore"), VERCELIGNORE);
 }
 
+/**
+ * A rebuild wipes dist/, which used to delete each site's .vercel link (project id) too, so
+ * the next deploy would have asked to link again. Move those folders aside and put them back.
+ * They hold project and org ids only, no secrets, and Vercel never uploads them.
+ */
+async function stashHostLinks() {
+  const stash = path.join(DEMO_DIR, ".dist-links");
+  await rm(stash, { recursive: true, force: true });
+  const kept = [];
+  for (const id of Object.keys(SITES)) {
+    for (const name of KEEP_IN_DIST) {
+      const from = path.join(DIST_DIR, id, name);
+      try {
+        await stat(from);
+      } catch {
+        continue;
+      }
+      const to = path.join(stash, id, name);
+      await mkdir(path.dirname(to), { recursive: true });
+      await cp(from, to, { recursive: true });
+      kept.push({ id, name, to });
+    }
+  }
+  return { stash, kept };
+}
+
+async function restoreHostLinks({ stash, kept }) {
+  for (const { id, name, to } of kept) {
+    const back = path.join(DIST_DIR, id, name);
+    await mkdir(path.dirname(back), { recursive: true });
+    await cp(to, back, { recursive: true });
+  }
+  await rm(stash, { recursive: true, force: true });
+}
+
 async function main() {
+  const kept = await stashHostLinks();
   await rm(DIST_DIR, { recursive: true, force: true });
   await mkdir(DIST_DIR, { recursive: true });
+  await restoreHostLinks(kept);
 
   // 1. Browser bundle.
   const bundlePath = path.join(DIST_DIR, ".bundle", "pqat.js");
@@ -181,7 +221,23 @@ async function main() {
     pins[new URL(SITES[id].base).host] = [await siteKid(id, { classical: SITES[id].trust === "classical" })];
   }
   const expiresAt = cardExpiry();
-  const siteConfig = { checker: CHECKER_URL, checkerInGuard: false, examples, pins };
+  // What was done to each demo supplier, for the home page's verdict board. The verdicts
+  // themselves are never written here: the page works them out live.
+  const scenarios = {};
+  for (const id of ["isla", "quick", "oldmill"]) {
+    const data = suppliers[id];
+    scenarios[new URL(SITES[id].base).host] = {
+      id,
+      role: data.role,
+      setup: data.setup,
+      page: SITES[id].base,
+      network_url: `${SITES[id].base}${data.network}`,
+      network_file: `${SITES[id].base}${data.network}.network.json`,
+      card: new URL(".well-known/pq-agent-card.json", SITES[id].base).href,
+      ...(data.tamper ? { injected_line: data.tamper.injected_line } : {}),
+    };
+  }
+  const siteConfig = { checker: CHECKER_URL, checkerInGuard: false, repo: REPO_URL, examples, pins, scenarios };
   const summary = { built: new Date().toISOString(), cardsExpire: new Date(expiresAt).toISOString(), sites: {} };
 
   // 2-5. Suppliers.

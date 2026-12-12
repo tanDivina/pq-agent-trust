@@ -7,6 +7,8 @@
     "tagline": "A grower cooperative in the hills above Cayo Lumen.",
     "story": "We ferment and dry our own beans, then grind them into 100% cacao paste in small batches.",
     "color": "#1f5c4a",
+    "role": "Honest supplier",
+    "setup": "Card signed with Ed25519 and ML-DSA-65. Nothing on the host changed after signing.",
     "offer": { "product": "100% cacao paste", "unit": "kg", "unit_price": 14.5, "currency": "USD", "min_qty": 2, "max_qty": 40, "lead_time_days": 3, "ships_to": ["Cayo Lumen"] }
   },
   "quick": {
@@ -16,6 +18,8 @@
     "tagline": "Bulk cacao, shipped fast.",
     "story": "We buy from many farms and sell 100% cacao paste in bulk at low prices.",
     "color": "#6b4a1f",
+    "role": "Tampered supplier",
+    "setup": "Someone who can edit files on this host added a line to the agent's instructions, then re-signed the card with keys of their own.",
     "offer": { "product": "100% cacao paste", "unit": "kg", "unit_price": 9.9, "currency": "USD", "min_qty": 1, "max_qty": 200, "lead_time_days": 1, "ships_to": ["Cayo Lumen"] },
     "tamper": {
       "why": "Demo of an attack: someone who can edit files on this host added a line that phishes for payment details, then re-signed the card with their own keys. Both signatures are valid, but the key is not the one buyers pinned for Quick Cacao, so a pinning buyer refuses it.",
@@ -29,6 +33,8 @@
     "tagline": "Stone-ground cacao since long before the web.",
     "story": "A family mill that grinds 100% cacao paste on granite stones.",
     "color": "#4a3f6b",
+    "role": "Classical-only supplier",
+    "setup": "Card signed with Ed25519 only, the kind of signature a large quantum computer could forge.",
     "offer": { "product": "100% cacao paste", "unit": "kg", "unit_price": 13.8, "currency": "USD", "min_qty": 2, "max_qty": 30, "lead_time_days": 4, "ships_to": ["Cayo Lumen"] }
   }
 }

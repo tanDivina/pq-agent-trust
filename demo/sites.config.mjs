@@ -12,7 +12,14 @@ export const DIST_DIR = path.join(DEMO_DIR, "dist");
 export const KEY_DIR = process.env.PQAT_KEY_DIR || path.join(DEMO_DIR, ".keys");
 
 /** The PQ readiness checker (checker/ in this repo). GET <CHECKER_URL>?url=... */
-export const CHECKER_URL = process.env.PQAT_CHECKER || "http://localhost:8090/check";
+export const CHECKER_URL = checkerUrl(process.env.PQAT_CHECKER || "http://localhost:8090/check");
+
+/** Accept the checker's bare origin too: https://checker.example becomes https://checker.example/check. */
+export function checkerUrl(value) {
+  const url = new URL(value);
+  if (url.pathname === "/" || url.pathname === "") url.pathname = "/check";
+  return url.href;
+}
 
 function base(envName, fallback) {
   const value = process.env[envName] || fallback;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cayo Lumen Chocolate Workshop | PQ Agent Trust demo</title>
+  <title>PQ Agent Trust demo | Cayo Lumen Chocolate Workshop</title>
   <meta name="description" content="A buying agent that checks every supplier agent's post-quantum signed identity card before it talks to it. Open source demo of PQ Agent Trust.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/base.css">
@@ -12,35 +12,59 @@
   <script type="module" src="site.js"></script>
 </head>
 <body>
-  <a class="skip" href="#demo">Skip to the demo</a>
+  <a class="skip" href="#verdicts">Skip to the live verdicts</a>
   <header class="topbar">
     <div class="wrap topbar-inner">
       <a class="wordmark" href="./">Cayo Lumen Chocolate Workshop</a>
       <nav aria-label="Main">
-        <a href="#demo" aria-current="page">Trust demo</a>
+        <a href="#verdicts" aria-current="page">Live verdicts</a>
+        <a href="#verify">Verify it yourself</a>
         <a href="check.html">Check any agent</a>
         <a href="#assistant">Assistant</a>
+        <a href="https://github.com/tanDivina/pq-agent-trust" rel="noopener">Source</a>
       </nav>
     </div>
   </header>
 
   <main class="wrap">
-    <section class="hero">
-      <p class="eyebrow">PQ Agent Trust demo</p>
-      <h1>Our buying agent checks who it is talking to, with post-quantum signatures.</h1>
-      <p class="lede">Before it asks a supplier's agent for a price, it fetches that agent's signed card and checks two signatures: Ed25519 and ML-DSA-65, the NIST post-quantum standard (FIPS 204). It also checks that the agent's instructions are exactly the ones that were signed. All of this runs in your browser.</p>
+    <section class="hero hero-split">
+      <div>
+        <p class="eyebrow">PQ Agent Trust: live demo on a fictional chocolate workshop</p>
+        <h1>Agents run each other's instructions. This one checks who signed them first.</h1>
+        <p class="lede">On the open agentic web, your browser loads another site's agent network and runs its instructions. The signatures that prove who published them today (RSA, ECDSA, Ed25519) are ones a large quantum computer could forge. Here, each agent's identity card is signed twice: with Ed25519 and with ML-DSA-65, the NIST post-quantum standard (FIPS 204). Your browser checks it before the other agent's text reaches the model.</p>
+        <p class="hero-actions"><a class="button" href="#verdicts">See the three verdicts</a> <a href="#verify">or check them yourself</a></p>
+      </div>
+      <aside class="stat" aria-labelledby="stat-heading">
+        <p class="stat-figure" id="stat-heading"><span>2030</span><span class="stat-sep">then</span><span>2035</span></p>
+        <blockquote class="stat-quote">NIST will "deprecate all quantum-vulnerable digital signature algorithms after 2030 and disallow their use under NIST standards and guidelines after 2035."</blockquote>
+        <p class="stat-source">Source: <a href="https://csrc.nist.gov/pubs/ir/8547/final" rel="noopener">NIST IR 8547, Transition to Post-Quantum Cryptography Standards</a>, final, October 2026, section 4.1.1. Its Table 2 lists ECDSA, EdDSA and RSA.</p>
+        <p class="stat-note">Identity formats tend to stay in use for years, so this one starts with both signatures instead of migrating later.</p>
+      </aside>
     </section>
 
-    <section class="steps" aria-label="How it works">
+    <section id="verdicts" class="board-section" aria-labelledby="board-heading">
+      <div class="board-head">
+        <div>
+          <h2 id="board-heading">Three suppliers, three verdicts</h2>
+          <p class="muted">A buying agent wants a price for cacao paste from three supplier agents, each on its own website. Your browser just fetched and checked each one's card. Nothing below is precomputed.</p>
+        </div>
+        <p id="demo-status" role="status" class="status-line">Checking the three suppliers in your browser...</p>
+      </div>
+      <ul id="demo-suppliers" class="board"></ul>
+      <p id="board-transport" class="board-transport muted" hidden></p>
+      <div id="demo-result" class="result panel" aria-live="polite" hidden></div>
+    </section>
+
+    <section class="steps" aria-label="What the buyer's browser checks">
       <div class="step"><span class="step-n">1</span><h2>Find the card</h2><p>Each supplier publishes <code>/.well-known/pq-agent-card.json</code>, pointed to from its <code>agent-manifest.json</code>.</p></div>
-      <div class="step"><span class="step-n">2</span><h2>Check both signatures</h2><p>Ed25519 and ML-DSA-65 over the same canonical bytes (RFC 8785). Stripping one is caught as a downgrade.</p></div>
+      <div class="step"><span class="step-n">2</span><h2>Check both signatures and the key</h2><p>Ed25519 and ML-DSA-65 over the same canonical bytes (RFC 8785), by the key id the buyer pinned. A stripped signature counts as an attack.</p></div>
       <div class="step"><span class="step-n">3</span><h2>Check the files</h2><p>The card holds SHA-256 hashes of the manifest and the agent network. One edited line breaks the match.</p></div>
     </section>
 
     <section id="demo" class="demo" aria-labelledby="demo-heading">
       <div class="demo-main panel">
-        <h2 id="demo-heading">Get a quote for cacao paste</h2>
-        <p class="muted">Three fictional suppliers, each on its own origin. One is honest, one was tampered with after signing, one signs with classical cryptography only. No AI key needed for this part.</p>
+        <h2 id="demo-heading">Run it again, your way</h2>
+        <p class="muted">Change the quantity or the policy and the two agents go through the whole exchange again: a signed quote request, the card checks, a quote from the supplier's signed offer, and a signed order draft. No AI key is needed for this part.</p>
         <form id="demo-form" class="demo-form">
           <label>Quantity (kg)
             <input id="demo-qty" type="number" min="1" max="40" step="1" value="12" required>
@@ -51,22 +75,40 @@
               <option value="classical-ok">Allow classical with a warning</option>
             </select>
           </label>
-          <label class="check-inline"><input id="demo-transport" type="checkbox"> Also ask the TLS readiness checker</label>
+          <label class="check-inline"><input id="demo-transport" type="checkbox"> Make the TLS check part of the verdict</label>
           <button id="demo-run" type="submit">Ask the suppliers</button>
         </form>
-        <p id="demo-status" role="status" class="status-line">Ready.</p>
-        <h3 class="sub">Suppliers</h3>
-        <ul id="demo-suppliers" class="suppliers"></ul>
-        <div id="demo-result" class="result" aria-live="polite"></div>
+        <p class="muted small">With "Allow classical with a warning", Old Mill Cacao gets a warning instead of a refusal. Quick Cacao stays refused under both policies.</p>
       </div>
       <aside class="demo-trace panel" aria-labelledby="trace-heading">
         <div class="trace-head">
-          <h2 id="trace-heading">Trace</h2>
+          <h2 id="trace-heading">What the two agents did</h2>
           <button id="trace-clear" type="button" class="ghost">Clear</button>
         </div>
-        <p class="muted small">Every discovery and verification decision, in order. The assistant below writes here too.</p>
+        <p class="muted small">Every message, check and decision, in order. The assistant below writes here too.</p>
         <div id="trace" class="trace" tabindex="0" aria-label="Trace of verification steps"></div>
       </aside>
+    </section>
+
+    <section id="verify" class="panel verify" aria-labelledby="verify-heading">
+      <h2 id="verify-heading">Verify it yourself</h2>
+      <p class="muted">You do not have to trust this page. Every file is public, and the checks are short enough to repeat from a terminal.</p>
+      <ol id="verify-steps" class="verify-steps">
+        <li>The commands load with the page. If they do not appear, the same steps are in the README of the <a href="https://github.com/tanDivina/pq-agent-trust" rel="noopener">source repository</a>.</li>
+      </ol>
+    </section>
+
+    <section class="panel conformance" aria-labelledby="conf-heading">
+      <h2 id="conf-heading">This is an open agentic website</h2>
+      <p class="muted">Built with the challenge's own <code>agentify-website</code> skill for MVP Profile 0.3. The reference runtime is copied unchanged and runs in your browser. These are the public files:</p>
+      <ul class="files">
+        <li><a href="agent-manifest.json">agent-manifest.json</a><span>network, router, closed peer policy, and our <code>pq_trust</code> block with the pinned key ids</span></li>
+        <li><a href="cayo_cacao_buyer.network.json">cayo_cacao_buyer.network.json</a><span>the resolved network: <code>buying_assistant</code> and <code>trust_officer</code>, plus the three supplier networks by URL</span></li>
+        <li><a href="links.json">links.json</a><span>the publisher's link map</span></li>
+        <li><a href=".well-known/pq-agent-card.json">.well-known/pq-agent-card.json</a><span>this site's own hybrid-signed card</span></li>
+        <li><a href=".well-known/agent-card.json">.well-known/agent-card.json</a><span>the same identity as an A2A Agent Card with two JWS signatures (EdDSA and ML-DSA-65)</span></li>
+      </ul>
+      <p class="muted small">The chat with bring-your-own-key settings is in the next section. A supplier's network is loaded from its own origin only after you allow it on the runtime's consent card and its card verifies.</p>
     </section>
 
     <section id="assistant" class="assistant panel" aria-labelledby="assistant-heading">
@@ -87,7 +129,7 @@
     <section class="panel limits" aria-labelledby="limits-heading">
       <h2 id="limits-heading">What this demo does not do yet</h2>
       <ul>
-        <li>After the check passes, the runtime fetches the supplier's files again. A hostile host could serve different bytes the second time. Closing that gap needs a hook in the reference runtime, which we have proposed.</li>
+        <li>After the check passes, the runtime fetches the supplier's files again. A hostile host could serve different bytes the second time. Closing that gap needs a hook in the reference runtime.</li>
         <li>When a supplier is refused, the AI model is told "The user declined", not the real reason. The real reason is shown in the chat and the trust log.</li>
         <li>The post-quantum library (@noble/post-quantum) is open source and tested here against NIST ACVP vectors, but it has not been independently audited. The hybrid design means a flaw in it alone cannot forge a card.</li>
         <li>Supplier signing keys are made at build time and kept outside the published files. Prices are pre-signed offers, because the suppliers' secret keys never reach a browser.</li>
@@ -97,7 +139,7 @@
 
   <footer class="footer">
     <div class="wrap">
-      <p>PQ Agent Trust, open source under Apache-2.0. Cayo Lumen and its suppliers are fictional; prices are demo data. This site's own card: <a href=".well-known/pq-agent-card.json">.well-known/pq-agent-card.json</a>.</p>
+      <p><a href="https://github.com/tanDivina/pq-agent-trust" rel="noopener">PQ Agent Trust</a>, open source under Apache-2.0. An entry for the Open Agentic Web Challenge. Cayo Lumen and its suppliers are fictional; prices are demo data. This site's own card: <a href=".well-known/pq-agent-card.json">.well-known/pq-agent-card.json</a>.</p>
     </div>
   </footer>
 </body>

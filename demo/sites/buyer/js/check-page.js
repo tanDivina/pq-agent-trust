@@ -119,7 +119,10 @@ async function check(event) {
   });
 
   const tlsJob = checker
-    ? fetchReadiness(checker, target.pageUrl).then((answer) => {
+    ? fetchReadiness(checker, target.pageUrl, {
+      retryOnRateLimit: true,
+      onWait: (ms) => tlsBox.replaceChildren(el("p", { class: "muted", text: `The checker is busy with this address. Trying once more in ${Math.round(ms / 1000)} seconds...` })),
+    }).then((answer) => {
       if (answer.ok) {
         trace.add({ actor: "Readiness checker", status: answer.report.tls && answer.report.tls.pqKeyExchange ? "ok" : "warn", title: `Transport grade: ${answer.report.grade}`, detail: `Score ${answer.report.score}/100.` });
         tlsBox.replaceChildren(renderReadiness(answer.report));

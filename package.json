@@ -23,6 +23,7 @@
     "test:offline": "npm run test:node && cd checker && PQCHECK_OFFLINE=1 go test -short -count=1 ./...",
     "test:browser": "npm run test:browser -w @pq-agent-trust/web && npm run headless -w @pq-agent-trust/demo",
     "e2e": "node scripts/e2e.mjs",
+    "verify": "node scripts/verify.mjs",
     "start:checker": "cd checker && PORT=8090 go run ./cmd/pqcheck serve",
     "start:demo": "npm run dev -w @pq-agent-trust/demo"
   }

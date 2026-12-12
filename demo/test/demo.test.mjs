@@ -4,10 +4,10 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { cp, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { DEMO_DIR, DIST_DIR, SITES } from "../sites.config.mjs";
+import { DEMO_DIR, DIST_DIR, SITES, checkerUrl } from "../sites.config.mjs";
 import { serveAll } from "../scripts/serve.mjs";
 import { runScriptedDemo } from "../src/agents.js";
 import { verifyPeer, fetchReadiness, sha256Hex } from "../src/verify-peer.js";
@@ -16,6 +16,8 @@ import { Trace, TrustLog } from "../src/trace.js";
 import { forgeSite } from "../scripts/make-forged.mjs";
 import { cardExpiry } from "../scripts/build.mjs";
 import { verifyCard, verifyA2ACard } from "@pq-agent-trust/core";
+import { run as runVerifyCli } from "../../scripts/verify.mjs";
+import { findInstructionLine } from "../src/board.js";
 
 const run = promisify(execFile);
 let server;
@@ -37,7 +39,15 @@ function fetchWith(overrides) {
   };
 }
 
+// A host link folder (vercel link) in dist/ must survive the rebuild below.
+const LINK_DIR = path.join(DIST_DIR, "buyer", ".vercel");
+const LINK_MARKER = path.join(LINK_DIR, "pqat-rebuild-test.txt");
+let linkDirWasThere = false;
+
 before(async () => {
+  linkDirWasThere = await stat(LINK_DIR).then(() => true, () => false);
+  await mkdir(LINK_DIR, { recursive: true });
+  await writeFile(LINK_MARKER, "kept across rebuilds\n");
   await run(process.execPath, [path.join(DEMO_DIR, "scripts", "build.mjs"), "--quiet"], { cwd: DEMO_DIR, maxBuffer: 1 << 24 });
   server = await serveAll();
   manifest = JSON.parse(await readFile(path.join(DIST_DIR, "buyer", "agent-manifest.json"), "utf8"));
@@ -205,7 +215,104 @@ describe("consent guard around the runtime's onConsent", () => {
   });
 });
 
+describe("home page: verdict board, sourced stat and verify steps", () => {
+  const read = (rel) => readFile(path.join(DIST_DIR, "buyer", rel), "utf8");
+
+  test("the build writes one scenario per supplier, and never a verdict", async () => {
+    const config = JSON.parse(await read("js/pqat-config.json"));
+    assert.deepEqual(Object.keys(config.scenarios), ["isla", "quick", "oldmill"].map(host));
+    for (const id of ["isla", "quick", "oldmill"]) {
+      const s = config.scenarios[host(id)];
+      assert.equal(s.id, id);
+      assert.ok(s.role && s.setup, id);
+      assert.equal(s.page, SITES[id].base);
+      assert.equal(s.card, card(id));
+      assert.equal((await fetch(s.network_file)).status, 200, s.network_file);
+      for (const key of ["decision", "verdict", "level", "state"]) assert.equal(key in s, false, `${id} scenario must not carry a ${key}`);
+    }
+    assert.equal(config.scenarios[host("isla")].injected_line, undefined);
+    assert.equal(config.repo, "https://github.com/tanDivina/pq-agent-trust");
+  });
+
+  test("the planted line is in the file Quick Cacao serves, and in no honest supplier's file", async () => {
+    const config = JSON.parse(await read("js/pqat-config.json"));
+    const line = config.scenarios[host("quick")].injected_line;
+    assert.match(line, /payment card number/);
+    const quick = await (await fetch(config.scenarios[host("quick")].network_file)).text();
+    assert.equal(findInstructionLine(quick, line).found, true);
+    const isla = await (await fetch(config.scenarios[host("isla")].network_file)).text();
+    assert.equal(findInstructionLine(isla, line).found, false);
+  });
+
+  test("the stat on the page is the sourced NIST one, quoted exactly", async () => {
+    const html = await read("index.html");
+    assert.ok(html.includes("https://csrc.nist.gov/pubs/ir/8547/final"));
+    // NIST IR 8547 (final, October 2026), section 4.1.1, the sentence under Table 2.
+    assert.ok(html.includes("deprecate all quantum-vulnerable digital signature algorithms after 2030 and disallow their use under NIST standards and guidelines after 2035"));
+    for (const id of ["verdicts", "demo-suppliers", "verify-steps", "demo-run", "assistant"]) assert.ok(html.includes(`id="${id}"`), id);
+    for (const file of ["agent-manifest.json", "cayo_cacao_buyer.network.json", "links.json", ".well-known/pq-agent-card.json", ".well-known/agent-card.json"]) {
+      assert.ok(html.includes(`href="${file}"`), `links to ${file}`);
+      assert.equal((await fetch(new URL(file, SITES.buyer.base))).status, 200, file);
+    }
+  });
+
+  test("shipped copy: no em dashes, no 'audited' claim, no unsourced superlatives", async () => {
+    const files = ["buyer/index.html", "buyer/check.html", "buyer/js/demo-page.js", "buyer/js/check-page.js", "buyer/css/base.css", "isla/index.html", "quick/index.html", "oldmill/index.html", "isla/js/supplier-page.js"];
+    for (const rel of files) {
+      const text = await readFile(path.join(DIST_DIR, rel), "utf8");
+      assert.equal(text.includes("\u2014"), false, `${rel} has an em dash`);
+      assert.equal(/unbreakable|quantum-proof|military-grade/i.test(text), false, `${rel} overclaims`);
+      for (const m of text.matchAll(/[^.]*\baudited\b[^.]*/gi)) assert.match(m[0], /not been independently audited/, `${rel}: "${m[0].trim()}"`);
+    }
+    for (const rel of ["README.md", "demo/README.md"]) {
+      const text = await readFile(path.join(DEMO_DIR, "..", rel), "utf8");
+      assert.equal(text.includes("\u2014"), false, `${rel} has an em dash`);
+    }
+  });
+});
+
+describe("terminal verifier (npm run verify)", () => {
+  const pins = () => new URL("agent-manifest.json", SITES.buyer.base).href;
+
+  test("honest supplier: allow, exit 0", async () => {
+    const r = await runVerifyCli([`${SITES.isla.base}isla_cacao_supplier`, "--pins", pins()]);
+    assert.equal(r.code, 0, r.text);
+    assert.match(r.text, /Verdict {2}allow \(pq-hybrid\)/);
+  });
+
+  test("re-signed supplier: both signatures pass, the pin fails, exit 1", async () => {
+    const r = await runVerifyCli([`${SITES.quick.base}quick_cacao_supplier`, "--pins", pins()]);
+    assert.equal(r.code, 1, r.text);
+    assert.match(r.text, /pass {2}ed25519-signature/);
+    assert.match(r.text, /pass {2}mldsa65-signature/);
+    assert.match(r.text, /FAIL {2}trusted-kid/);
+  });
+
+  test("without a pin the same card is only a warning (exit 2); classical-only is refused", async () => {
+    const unpinned = await runVerifyCli([`${SITES.quick.base}quick_cacao_supplier`]);
+    assert.equal(unpinned.code, 2, unpinned.text);
+    const old = await runVerifyCli([`${SITES.oldmill.base}old_mill_cacao_supplier`, "--pins", pins()]);
+    assert.equal(old.code, 1, old.text);
+    assert.match(old.text, /FAIL {2}hybrid-required/);
+  });
+
+  test("bad usage is exit 64, not a verdict", async () => {
+    assert.equal((await runVerifyCli([])).code, 64);
+    assert.equal((await runVerifyCli(["https://a.example/", "https://b.example/"])).code, 64);
+  });
+});
+
 describe("checker and publishing hygiene", () => {
+  test("a rebuild keeps each site's host link folder (dist/<site>/.vercel)", async () => {
+    try {
+      assert.equal(await readFile(LINK_MARKER, "utf8"), "kept across rebuilds\n");
+      assert.equal(await stat(path.join(DEMO_DIR, ".dist-links")).then(() => true, () => false), false, "stash folder removed");
+    } finally {
+      await rm(LINK_MARKER, { force: true });
+      if (!linkDirWasThere) await rmdir(LINK_DIR).catch(() => {});
+    }
+  });
+
   test("cards outlive judging: expiry is fixed, and a short one fails the build", async () => {
     const built = JSON.parse(await readFile(path.join(DIST_DIR, "sites.json"), "utf8"));
     for (const [id, s] of Object.entries(built.sites)) {
@@ -237,6 +344,47 @@ describe("checker and publishing hygiene", () => {
       const text = await readFile(path.join(DIST_DIR, id, ".vercelignore"), "utf8");
       for (const pat of ["*.py", "*.sh", "*.command", "*.bat", ".env*", ".keys/", "*.key.json"]) assert.ok(text.split("\n").includes(pat), `${id}: ${pat}`);
     }
+  });
+
+  test("a rate-limited checker is asked once more, only when the caller opts in", async () => {
+    const report = { schema: "pq-agent-trust/readiness/v1", grade: "pq-ready" };
+    const answers = (list) => {
+      let n = 0;
+      const fetchImpl = async () => {
+        const a = list[Math.min(n, list.length - 1)];
+        n += 1;
+        return new Response(JSON.stringify(a.body), { status: a.status, headers: { "Content-Type": "application/json" } });
+      };
+      return { fetchImpl, calls: () => n };
+    };
+    const limited = { status: 429, body: { error: "rate_limited", detail: "try again shortly" } };
+    const waits = [];
+    const sleep = async (ms) => { waits.push(ms); };
+
+    const a = answers([limited, { status: 200, body: report }]);
+    const retried = await fetchReadiness("https://c.example/check", "https://example.org/", { fetchImpl: a.fetchImpl, retryOnRateLimit: true, sleep });
+    assert.equal(retried.ok, true);
+    assert.equal(a.calls(), 2);
+    assert.equal(waits.length, 1);
+
+    const b = answers([limited]);
+    const plain = await fetchReadiness("https://c.example/check", "https://example.org/", { fetchImpl: b.fetchImpl, sleep });
+    assert.equal(plain.ok, false);
+    assert.equal(b.calls(), 1, "no retry unless asked");
+
+    const c = answers([limited, limited]);
+    const twice = await fetchReadiness("https://c.example/check", "https://example.org/", { fetchImpl: c.fetchImpl, retryOnRateLimit: true, sleep });
+    assert.equal(twice.ok, false);
+    assert.match(twice.error, /rate_limited/);
+    assert.equal(c.calls(), 2, "one retry, then the refusal is reported as it is");
+  });
+
+  test("PQAT_CHECKER may be the checker's origin or its /check URL", () => {
+    assert.equal(checkerUrl("https://checker.example"), "https://checker.example/check");
+    assert.equal(checkerUrl("https://checker.example/"), "https://checker.example/check");
+    assert.equal(checkerUrl("https://checker.example/check"), "https://checker.example/check");
+    assert.equal(checkerUrl("http://localhost:8090/api/check"), "http://localhost:8090/api/check");
+    assert.throws(() => checkerUrl("not a url"));
   });
 
   test("an unreachable checker is reported plainly, never faked", async () => {
