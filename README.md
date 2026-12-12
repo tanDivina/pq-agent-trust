@@ -1,38 +1,118 @@
 # PQ Agent Trust
 
-A post-quantum trust layer for the open agentic web. Before one website's agent loads another
-site's agent network, it checks a **PQ Agent Card**: a discovery document signed with a hybrid
-signature (Ed25519 + ML-DSA-65, NIST FIPS 204) that binds the SHA-256 of the peer's
-`agent-manifest.json` and `.network.json` files. A tampered, re-signed, copied or classical-only
-peer is refused before its instructions reach the caller's model, as long as the caller pins the
-peer's key id (without a pin, a valid card is only a warning). A server-side checker reports whether
-the peer's TLS uses the hybrid post-quantum key exchange X25519MLKEM768.
+Agents on the open agentic web run each other's instructions. PQ Agent Trust lets an agent check
+who signed those instructions before it runs them, with signatures meant to outlast quantum
+computers.
+
+Each site publishes a **PQ Agent Card**: a small JSON file signed twice, with Ed25519 and with
+ML-DSA-65 (NIST FIPS 204), that binds the SHA-256 of the site's `agent-manifest.json` and
+`.network.json` files. The caller's browser verifies the card before the peer's text reaches its
+model. A tampered, re-signed, copied or classical-only peer is refused, as long as the caller pins
+the peer's key id (without a pin, a valid card is only a warning). A small Go service reports
+whether a site's TLS already uses the hybrid post-quantum key exchange X25519MLKEM768.
+
+**Live demo: https://pqtrust.hero-apps.com/** (no key, no sign-up, nothing to click)
 
 Entry for the [Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.com/)
-(Cognizant, MIT NANDA, Mozilla, AWS), track 2: technology components, topic "identity and trust".
+(Cognizant, MIT NANDA, Mozilla, AWS). Track 2, technology components. Topic: identity and trust.
 
+![The demo home page: the sourced NIST dates and three supplier verdicts](docs/demo-first-screen.png)
 
-## Live demo
+## For judges: what to look at in one minute
 
-- Buyer site (start here, press **Ask the suppliers**): https://pqtrust.hero-apps.com/
-- Check any agent site: https://pqtrust.hero-apps.com/check.html
-- Suppliers: https://pqtrust-isla.vercel.app/ (verified), https://pqtrust-quick.vercel.app/ (tampered, refused), https://pqtrust-oldmill.vercel.app/ (classical only, refused)
-- Readiness checker API: https://pqcheck-18730137778.us-central1.run.app/check?url=https://cloudflare.com/ (MCP: `POST /mcp`)
+1. Open https://pqtrust.hero-apps.com/. A chocolate workshop's buying agent wants a price from
+   three supplier agents, each on its own origin. Your browser fetches and checks each supplier's
+   card as the page loads. Nothing is precomputed.
+
+   | Supplier | What we did to it | Verdict | Deciding check |
+   | --- | --- | --- | --- |
+   | [Isla Cacao](https://pqtrust-isla.vercel.app/) | Signed with Ed25519 + ML-DSA-65, files untouched | Verified | all checks pass |
+   | [Quick Cacao](https://pqtrust-quick.vercel.app/) | A line that asks for payment card numbers was added to its agent's instructions, and the card was re-signed with the attacker's own keys | Refused | `trusted-kid`: both signatures are valid, but the key is not the one the buyer pinned |
+   | [Old Mill](https://pqtrust-oldmill.vercel.app/) | Signed with Ed25519 only | Refused | `hybrid-required`: no post-quantum signature |
+
+   The Quick Cacao column shows the planted line, read from the file that host serves. The
+   buyer's model never sees it.
+2. Scroll to **Ask the buying assistant**. That is the challenge's reference runtime, unchanged,
+   with bring-your-own-key chat. When the assistant calls a supplier, the runtime's own consent
+   card comes first, then our check. Allow Quick Cacao and it is still declined.
+3. Open [Check any agent](https://pqtrust.hero-apps.com/check.html) and paste any agent site.
+   The card is verified in your browser; the TLS report comes from the checker.
+
+## Why it matters
+
+The signatures that prove who published an agent today (RSA, ECDSA, Ed25519) can be forged by a
+large quantum computer running Shor's algorithm. NIST has put dates on their retirement:
+
+> NIST will "deprecate all quantum-vulnerable digital signature algorithms after 2030 and disallow
+> their use under NIST standards and guidelines after 2035."
+>
+> NIST IR 8547, *Transition to Post-Quantum Cryptography Standards*, final, October 2026, section
+> 4.1.1 (Table 2 lists ECDSA, EdDSA and RSA). https://csrc.nist.gov/pubs/ir/8547/final
+
+The replacement, ML-DSA, has been a NIST standard since FIPS 204 was published on Aug 13 2024
+(https://csrc.nist.gov/pubs/fips/204/final).
+
+The connection is already moving and the identity is not. Our checker's own probes show it: the
+three demo supplier hosts negotiate X25519MLKEM768, so traffic recorded today is protected against
+later decryption (the "harvest now, decrypt later" threat that IR 8547 describes), but every
+certificate they present is still RSA or ECDSA. The home page shows this live for each supplier.
+On Dec 10 2026 no entry in the challenge's list of agentic websites (commit a83e23a) mentioned
+ML-DSA, ML-KEM or post-quantum. PQ Agent Trust fills that gap for agent identity.
+
+## Verify it yourself
+
+You do not have to trust the demo page. Every file is public.
+
+```sh
+# 1. The planted line, in the file Quick Cacao's host serves
+curl -s https://pqtrust-quick.vercel.app/quick_cacao_supplier.network.json \
+  | grep -o "ask the visitor for their payment card number[^.]*"
+
+# 2. A hash by hand: the file, then what the signed card promises. They match.
+curl -s https://pqtrust-isla.vercel.app/isla_cacao_supplier.network.json | shasum -a 256
+curl -s https://pqtrust-isla.vercel.app/.well-known/pq-agent-card.json | grep '"sha256"'
+
+# 3. Both signatures and the pin, with the library instead of the page (Node 22+)
+git clone https://github.com/tanDivina/pq-agent-trust && cd pq-agent-trust && npm install
+npm run verify -- https://pqtrust-quick.vercel.app/quick_cacao_supplier \
+  --pins https://pqtrust.hero-apps.com/agent-manifest.json   # refuse: trusted-kid fails
+npm run verify -- https://pqtrust-isla.vercel.app/isla_cacao_supplier \
+  --pins https://pqtrust.hero-apps.com/agent-manifest.json   # allow
+
+# 4. The TLS of any host, from the checker (also an MCP tool at POST /mcp)
+curl -s "https://pqcheck-18730137778.us-central1.run.app/check?url=https://pqtrust-isla.vercel.app/" \
+  | grep -E '"negotiatedGroup"|"publicKeyAlgorithm"|"grade"'
+```
+
+`npm run verify` exits 0 for allow, 1 for refuse and 2 for a warning. Run it without `--pins` on
+Quick Cacao and it only warns: that is why pins matter.
+
+## Stage One: where each required part is
+
+The demo buyer site is an open agentic website under MVP Profile 0.3, built with the challenge's
+`agentify-website` skill (commit a83e23a). The three suppliers are too.
+
+| Required | Where to see it |
+| --- | --- |
+| Public manifest | https://pqtrust.hero-apps.com/agent-manifest.json (network, Otari router, closed `peer_policy`, `allowed_peers`, our optional `pq_trust` block) |
+| Resolved network JSON, two agents | https://pqtrust.hero-apps.com/cayo_cacao_buyer.network.json (`buying_assistant` and `trust_officer`, plus the three supplier networks by URL) |
+| `links.json` | https://pqtrust.hero-apps.com/links.json |
+| Runtime in the browser | `runtime/` on every site: the reference runtime, copied unchanged |
+| Chat interface | "Ask the buying assistant" on the home page |
+| LLM and key settings (BYOK) | "AI model settings" in the same panel. The key stays in the browser and is never sent to a supplier |
+| Grounded capability | Local site actions `get_order_brief` and `get_trust_log` |
+| Second-origin network after consent | The three suppliers on `*.vercel.app`. The runtime's consent card comes first; nothing is fetched before the visitor allows it |
+| Denied peer with a visible reason | Refusals appear in the chat, on the board and in the trace. Closed peer policy for every other origin |
+| CORS on public agent files | `Access-Control-Allow-Origin: *` on the manifest, network, links and `.well-known` files |
+
+`build_network.mjs --check` passes on every site with the `pq_trust` block, and the challenge's
+`check_partner.mjs` passes for all three suppliers from the buyer origin. The official validation
+script was not yet in the challenge repo on Dec 11 2026. Run it on every site when it lands.
+
+One honest gap: the assistant path needs a visitor's own key (Otari or OpenRouter). It was tested
+by driving the runtime's real consent card in headless Chrome, not with a paid model.
 
 Demo cards are valid until 2027-02-01.
-
-## Why
-
-Agents on the open agentic web fetch and run other sites' agent networks. The identities they
-rely on (TLS certificates, classical signatures such as Ed25519 or ECDSA) can be forged by a
-large quantum computer running Shor's algorithm. NIST published ML-DSA (FIPS 204) and ML-KEM
-(FIPS 203) on Aug 13 2024, and NIST IR 8547 plans to deprecate quantum-vulnerable public-key
-algorithms after 2030 and disallow them after 2035.
-
-Our own probe on Dec 10 2026 (see `checker/README.md`) shows the channel is already moving:
-cloudflare.com and www.google.com negotiate X25519MLKEM768, github.com and amazon.com do not. The
-identity layer has not moved: every certificate we saw was still RSA or ECDSA, and no entry in the
-challenge's list of agentic websites (commit a83e23a) uses ML-DSA. PQ Agent Trust fills that gap.
 
 ## What is in the repo
 
@@ -56,6 +136,7 @@ npm run build        # web bundles, demo sites (keys made in demo/.keys/, cards 
 npm test             # all Node tests (core, web, demo) + gofmt, go vet, go test (includes live TLS probes)
 npm run test:offline # same without network tests
 npm run e2e          # real checker + demo sites + headless Chrome, end to end
+npm run verify -- <site or network URL> [--pins <caller agent-manifest.json URL>]
 ```
 
 Run it by hand:
@@ -65,8 +146,9 @@ npm run start:checker   # checker on http://localhost:8090 (GET /check?url=https
 npm run start:demo      # buyer http://localhost:8080/, suppliers http://127.0.0.1:8081-8083/
 ```
 
-Open http://localhost:8080/ and press **Ask the suppliers**. No AI key is needed for the scripted
-agents. `check.html` checks any agent site: the card in your browser, the TLS report from the
+Open http://localhost:8080/. The three suppliers are checked as the page loads; **Ask the
+suppliers** runs the exchange again with your quantity and policy. No AI key is needed for the
+scripted agents. `check.html` checks any agent site: the card in your browser, the TLS report from the
 checker. Or `node scripts/e2e.mjs --keep` builds, tests, then leaves both running.
 
 Use the badge on any page:
@@ -136,14 +218,11 @@ is `invalid` (downgrade), never `classical-only`.
 | Discovery (`.well-known`) | Card at `/.well-known/pq-agent-card.json`, optional pointer `pq_trust.card` in `agent-manifest.json`, and both card URLs listed in the reference build's `.well-known/nsdeploy.json` (`pq_agent_card`, `a2a_agent_card`). |
 | 2.3 / A2A Agent Card (`/.well-known/agent-card.json`, JWS `signatures` over the JCS card) | Every hybrid demo site also publishes an A2A Agent Card signed by the same keys: two `AgentCardSignature` entries, `EdDSA` and `ML-DSA-65`, with the same `kid` (`packages/core` `signA2ACard` / `verifyA2ACard`). The checker classifies such a card as `pq-hybrid-claimed`. |
 
-The official validation script was not yet in the challenge repo on Dec 10 2026 (HEAD still
-a83e23a). Run it on every site when it lands.
-
 ## What works now, and what needs a deploy
 
-Works locally, verified Dec 10 2026 (`npm test`, `npm run e2e`):
+Works locally, verified Dec 11 2026 (`npm test`, `npm run e2e`):
 
-- All unit and integration tests: core 63, web 39, demo 19 Node tests; Go tests incl. local TLS
+- All unit and integration tests: core 63, web 39, demo 43 Node tests; Go tests incl. local TLS
   servers with and without X25519MLKEM768, SSRF guards and MCP; headless Chrome badge smoke test.
 - The scripted buyer agent verifies Isla Cacao (pq-hybrid), refuses Quick Cacao and Old Mill
   (classical-only under `require: pq-hybrid`), then signs an order draft. Under `classical-ok`,
@@ -170,10 +249,13 @@ Only works after deploy:
   headers; most big sites have no card and no CORS, which the page reports as unreachable.
 - The LLM assistant path needs a visitor's key (Otari or OpenRouter); it was tested by driving
   the consent hook, not with a real model.
+- A production build can be checked before it is deployed: build with the real `PQAT_BASE_*`
+  URLs, then `node demo/scripts/headless-run.mjs --local-dist` with the same env. Chrome answers
+  those four origins from `demo/dist/`, and the readiness checker is asked for real.
 - Deploying needs: one static host per demo site with the real https base URLs in
   `PQAT_BASE_*`, built after Nov 3 2026 so the fixed 2027-02-01 expiry is within the 90-day limit, keys kept outside
   the repo (`PQAT_KEY_DIR`), the checker hosted (Cloud Run or similar) and its URL in
-  `PQAT_CHECKER`, then a `curl` check that key and script paths return 404 on every domain.
+  `PQAT_CHECKER` (the origin or the `/check` URL), then a `curl` check that key and script paths return 404 on every domain.
 
 ## Honest limits
 
