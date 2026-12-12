@@ -8,7 +8,8 @@
 //	PORT / ADDR       listen address, default :8080
 //	ALLOWED_ORIGINS   comma-separated CORS origins (default "*")
 //	ALLOWED_PORTS     comma-separated target ports, default 443,8443
-//	RATE_PER_MINUTE   checks per client IP per minute, default 6
+//	RATE_PER_MINUTE   fresh checks per client IP per minute, default 6
+//	RATE_BURST        how many fresh checks one client IP may start at once, default 3
 //	TRUST_PROXY       1 to read the client IP from X-Forwarded-For (behind a proxy only)
 package main
 
@@ -60,10 +61,12 @@ func main() {
 		origins = splitTrim(v)
 	}
 	rate, _ := strconv.ParseFloat(os.Getenv("RATE_PER_MINUTE"), 64)
+	burst, _ := strconv.ParseFloat(os.Getenv("RATE_BURST"), 64)
 	h := server.New(server.Config{
 		Checker:        checker,
 		AllowedOrigins: origins,
 		RatePerMinute:  rate,
+		Burst:          burst,
 		TrustProxy:     os.Getenv("TRUST_PROXY") == "1",
 	})
 	addr := os.Getenv("ADDR")

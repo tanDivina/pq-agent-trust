@@ -138,7 +138,10 @@ The service fetches user-supplied URLs, so it is locked down against SSRF and ab
 - Timeouts: 4 s per connect, 5 s per handshake, 6 s per HTTP fetch, 25 s per check. HTTP server:
   5 s to read headers, 16 KiB max headers, 64 KiB max MCP body.
 - Rate limit: token bucket per client IP, 6 fresh checks per minute with a burst of 3
-  (`RATE_PER_MINUTE`); cache hits are free. At most 8 checks at once, concurrent checks of the
+  (`RATE_PER_MINUTE`, `RATE_BURST`); cache hits are free. The demo home page asks about three
+  hosts at once on a cold cache, so a public deploy wants a larger burst, for example
+  `RATE_PER_MINUTE=30 RATE_BURST=10`, and `TRUST_PROXY=1` behind Cloud Run so that each visitor
+  gets a bucket of their own instead of all visitors sharing the proxy's. At most 8 checks at once, concurrent checks of the
   same target share one run, and reachable results are cached 10 minutes per host, port and
   site folder, which also stops the service from being used to hammer one target.
 - CORS: `ALLOWED_ORIGINS` (comma-separated). Default `*`, as in docs/ARCHITECTURE.md: responses
