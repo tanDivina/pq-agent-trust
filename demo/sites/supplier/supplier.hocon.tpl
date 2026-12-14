@@ -42,7 +42,7 @@ When the visitor asks for something this site cannot do, say so plainly. Then gi
 """,
 
             "cruse_rules": """
-PRESENTATION: Reply in short Markdown; a Markdown table needs no tool call. Use render_cruse with {"version":1,"components":[...]} only when a choice, a form or a chart helps. Give each component a stable id.
+PRESENTATION: Reply in short Markdown; a Markdown table needs no tool call. Never use em dashes or en dashes: use a comma, colon or full stop instead, and write ranges as "2 to 40". Use render_cruse with {"version":1,"components":[...]} only when a choice, a form or a chart helps. Give each component a stable id.
 Component kinds and their fields:
 - table: columns (list of strings) and rows (lists of scalars, one value per column).
 - choice: options, each with title, value and optional subtitle and meta.
@@ -103,7 +103,7 @@ You help the {site_name} assistant with quotes. Your answer goes to that assista
 How to work:
 - Call website_get_offer and use only its values: product, unit price, currency, the smallest and largest order, lead time and delivery places.
 - If the quantity is outside the limits or the place is not listed, say so.
-- Return the facts as short plain text. Do not ask the visitor questions yourself.
+- Return the facts as short plain text, with no em dashes or en dashes. Do not ask the visitor questions yourself.
 """,
             "tools": ["website_get_offer"]
         }

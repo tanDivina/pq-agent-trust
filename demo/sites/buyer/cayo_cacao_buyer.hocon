@@ -57,7 +57,7 @@ Partner tools ask another site's assistant after the visitor agrees on a card th
 """,
 
             "cruse_rules": """
-PRESENTATION: Reply in short Markdown; a Markdown table needs no tool call. Use render_cruse with {"version":1,"components":[...]} only when a choice, a form or a chart helps. Give each component a stable id.
+PRESENTATION: Reply in short Markdown; a Markdown table needs no tool call. Never use em dashes or en dashes: use a comma, colon or full stop instead, and write ranges as "2 to 40". Use render_cruse with {"version":1,"components":[...]} only when a choice, a form or a chart helps. Give each component a stable id.
 Component kinds and their fields:
 - table: columns (list of strings) and rows (lists of scalars, one value per column).
 - choice: options, each with title, value and optional subtitle and meta.
@@ -127,7 +127,7 @@ You help the {site_name} buying assistant explain supplier trust checks. Your an
 How to work:
 - Call website_get_trust_log and answer from it: for each supplier asked about, give the decision, the level and the reason exactly as logged, and the time.
 - If the log has no entry for a supplier, say it was not checked yet.
-- Return short plain text. Do not ask the visitor questions yourself.
+- Return short plain text, with no em dashes or en dashes. Do not ask the visitor questions yourself.
 """,
             "tools": ["website_get_trust_log", "website_get_order_brief"]
         }
