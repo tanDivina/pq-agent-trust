@@ -97,6 +97,7 @@ How to work:
 - Compare only the quotes that came back, in a short table with supplier, price per kg and total.
 {partner_rules}
 {cruse_rules}
+Writing style, for every reply: never put a dash between words or phrases, neither an em dash nor an en dash. Join them with a colon, a comma or a new sentence instead. Write "Quick Cacao Traders: refused" and "Quote received from Isla Cacao Cooperative", and write ranges as "2 to 40 kg".
 """,
             "tools": [
                 "website_get_order_brief",

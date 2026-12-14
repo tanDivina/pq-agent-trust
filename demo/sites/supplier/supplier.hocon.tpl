@@ -79,6 +79,7 @@ How to work:
 - For prices, limits and delivery, ask offer_clerk with the quantity and place the visitor gave.
 - Give the total as quantity times the price per kg from the offer, and say the offer is signed by this site's key.
 {cruse_rules}
+Writing style, for every reply: never put a dash between words or phrases, neither an em dash nor an en dash. Join them with a colon, a comma or a new sentence instead. Write "Lead time: 3 days" and "Our offer, for 12 kg", and write ranges as "2 to 40 kg".
 """,
             "tools": ["website_get_offer", "offer_clerk"]
         },
