@@ -48,9 +48,17 @@ export class Workshop {
     };
   }
 
-  /** The verdicts recorded on this page so far (scripted demo and assistant). */
+  /**
+   * The checks the assistant itself ran, latest per supplier. The page's own checks (the
+   * verdict board and the scripted demo) are left out, so the assistant explains the
+   * check behind its own call, not an unrelated one from page load.
+   */
   static trustLog() {
-    const items = trustLog.toJSON();
-    return { count: items.length, entries: items };
+    const latest = new Map();
+    for (const item of trustLog.toJSON()) {
+      if (item.source === "assistant") latest.set(item.host || item.peer, item);
+    }
+    const entries = [...latest.values()];
+    return { count: entries.length, entries };
   }
 }

@@ -25,7 +25,7 @@ class SiteActions {
   static trustLogAction() {
     return {
       name: "get_trust_log",
-      description: "Read this page's trust log: for each supplier checked so far, the decision (allow, warn or refuse), the level (pq-hybrid, classical-only, invalid or missing), the reason and the time. Changes nothing. Call it to explain why a supplier was trusted or refused.",
+      description: "Read the trust checks behind your own supplier calls: for each supplier you called, the latest decision (allow, warn or refuse), the level (pq-hybrid, classical-only, invalid or missing), the reason and the time. Changes nothing. Call it to explain why a supplier was trusted or refused.",
       effect: "read",
       inputSchema: {
         type: "object",

@@ -303,6 +303,19 @@ describe("terminal verifier (npm run verify)", () => {
 });
 
 describe("checker and publishing hygiene", () => {
+  test("the assistant's trust log holds only its own checks, latest per supplier", async () => {
+    const { Workshop } = await import(path.join(DIST_DIR, "buyer", "js", "workshop.js"));
+    const { trustLog } = await import(path.join(DIST_DIR, "buyer", "js", "pqat.js"));
+    trustLog.record({ source: "scripted demo", peer: "Old Mill Cacao", host: "oldmill", decision: "refuse", reason: "timed out" });
+    trustLog.record({ source: "assistant", peer: "Old Mill Cacao", host: "oldmill", decision: "refuse", reason: "first call" });
+    trustLog.record({ source: "assistant", peer: "Old Mill Cacao", host: "oldmill", decision: "refuse", reason: "classical-only" });
+    trustLog.record({ source: "assistant", peer: "Isla Cacao Cooperative", host: "isla", decision: "allow", reason: "verified" });
+    const log = Workshop.trustLog();
+    assert.equal(log.count, 2);
+    assert.deepEqual(log.entries.map((e) => e.reason), ["classical-only", "verified"]);
+    assert.ok(log.entries.every((e) => e.source === "assistant"));
+  });
+
   test("a rebuild keeps each site's host link folder (dist/<site>/.vercel)", async () => {
     try {
       assert.equal(await readFile(LINK_MARKER, "utf8"), "kept across rebuilds\n");
