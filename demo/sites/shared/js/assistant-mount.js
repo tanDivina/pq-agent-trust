@@ -2,6 +2,34 @@
 // skill's templates/site.js (Apache-2.0), trimmed: the demo sites have no irreversible
 // actions, so every confirmation uses the runtime's own dialog.
 
+/**
+ * Replace the dashes a model writes between phrases with plain punctuation: a number
+ * range "2\u201340" becomes "2 to 40", any other em or en dash becomes a comma. Small
+ * models ignore a no-dash instruction, so the page cleans their replies as it shows them.
+ *
+ * :param text: Text of one chat message node.
+ * :return: The same text without em or en dashes.
+ */
+export function plainDashes(text) {
+  return text
+    .replace(/(\d)\s*[\u2013\u2014]\s*(\d)/g, "$1 to $2")
+    .replace(/\s*[\u2013\u2014]\s*/g, ", ");
+}
+
+/** Keep the assistant's replies in #ns-msgs free of em and en dashes, as they stream in. */
+function watchDashes() {
+  const msgs = document.querySelector("#ns-msgs");
+  if (!msgs || typeof MutationObserver === "undefined") return;
+  const clean = (root) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (/[\u2013\u2014]/.test(node.nodeValue)) node.nodeValue = plainDashes(node.nodeValue);
+    }
+  };
+  clean(msgs);
+  new MutationObserver(() => clean(msgs)).observe(msgs, { childList: true, subtree: true, characterData: true });
+}
+
 export class AssistantMount {
   /**
    * Boot the runtime and report the result in the status line.
@@ -25,6 +53,7 @@ export class AssistantMount {
       if (typeof afterBoot === "function") {
         await afterBoot(booted.engine);
       }
+      watchDashes();
       const needsKey = !booted.engine.mockLLM
         && !booted.engine.publisherFundedLLM
         && (!booted.engine.byokKey || booted.engine.byokKey === "demo");
