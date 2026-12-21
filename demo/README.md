@@ -4,7 +4,7 @@ Four static open agentic websites in a fictional Caribbean town, Cayo Lumen:
 
 | Site | Local URL | Network | Card |
 | --- | --- | --- | --- |
-| Cayo Lumen Chocolate Workshop (buyer) | http://localhost:8080/ | `cayo_cacao_buyer` (`buying_assistant` + `trust_officer`) | hybrid Ed25519 + ML-DSA-65 |
+| Cayo Lumen Chocolate (buyer) | http://localhost:8080/ | `cayo_cacao_buyer` (`buying_assistant` + `trust_officer`) | hybrid Ed25519 + ML-DSA-65 |
 | Isla Cacao Cooperative | http://127.0.0.1:8081/ | `isla_cacao_supplier` (`supplier_desk` + `offer_clerk`) | hybrid, untouched: **verified** |
 | Quick Cacao Traders | http://127.0.0.1:8082/ | `quick_cacao_supplier` | tampered, then re-signed with an attacker's keys: **refused** by the pinned key id |
 | Old Mill Cacao | http://127.0.0.1:8083/ | `old_mill_cacao_supplier` | Ed25519 only: **refused** under `require: pq-hybrid`, warning under `classical-ok` |

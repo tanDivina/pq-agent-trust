@@ -24,6 +24,35 @@ function passed(checks, name) {
   return checks.some((c) => c.name === name && c.ok);
 }
 
+/** One short sentence a non-specialist can read first. The check names come second. */
+export function plainLine(verdict, failed = null) {
+  if (!verdict) return "";
+  const { decision, level } = verdict;
+  if (decision === "allow") return "Verified. Same publisher the buyer saved.";
+  if (level === "missing") return decision === "warn" ? "Allowed with a warning. No signed card." : "Refused. No signed card.";
+  if (level === "classical-only") return decision === "warn" ? "Allowed with a warning. Old-style signature only." : "Refused. Old-style signature only.";
+  if (level === "unreachable") return "Refused. The site could not be reached.";
+  const name = failed && failed.name;
+  if (name === "trusted-kid") return "Refused. Someone else signed this.";
+  if (name === "manifest-sha256" || name === "network-sha256") return "Refused. Its files changed after signing.";
+  if (name === "expires") return "Refused. The card has expired.";
+  return decision === "refuse" ? "Refused. The card did not check out." : "Allowed with a warning.";
+}
+
+/**
+ * One line above the board after a run.
+ * @param {{decision: string}[]} verdicts
+ */
+export function boardSummary(verdicts) {
+  const list = Array.isArray(verdicts) ? verdicts : [];
+  if (!list.length) return "";
+  const safe = list.filter((v) => v && v.decision === "allow").length;
+  const n = list.length;
+  if (safe === n) return `All ${n} suppliers are safe to ask.`;
+  if (safe === 0) return "No supplier is safe to ask, so the buying agent orders nothing.";
+  return `${safe} of ${n} suppliers ${safe === 1 ? "is" : "are"} safe to ask. The buying agent only talks to ${safe === 1 ? "that one" : "those"}.`;
+}
+
 /**
  * Turn one verdict into what a board column shows.
  *
@@ -44,8 +73,10 @@ export function boardEntry(verdict) {
     total: checks.length,
     decisive: failed ? { name: failed.name, title: CHECK_WORDS[failed.name] || failed.name, detail: failed.detail || "" } : null,
     note: "",
+    plain: "",
   };
   if (!verdict) return entry;
+  entry.plain = plainLine(verdict, failed);
   const bothSignaturesValid = passed(checks, "ed25519-signature") && passed(checks, "mldsa65-signature");
   if (failed && failed.name === "trusted-kid" && bothSignaturesValid) {
     entry.note = "Both signatures on this card are valid. It is refused only because the key is not the one this buyer pinned for the host.";

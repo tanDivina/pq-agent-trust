@@ -5,7 +5,7 @@
 // this tab a moment ago; the transport lines show what the readiness checker answered.
 import {
   runScriptedDemo, mountTrace, renderVerdict, renderPill, el, trace, trustLog, setVisitorPolicy, loadConfig,
-  fetchReadiness, boardEntry, findInstructionLine, transportFacts, transportHeadline,
+  fetchReadiness, boardEntry, boardSummary, findInstructionLine, transportFacts, transportHeadline,
 } from "./pqat.js";
 import { Workshop } from "./workshop.js";
 
@@ -73,6 +73,7 @@ function boardColumn(supplier, scenario, found) {
   item.dataset.board = entry.state;
   item.append(
     el("p", { class: "board-k", text: "What your browser found" }),
+    entry.plain ? el("p", { class: "board-plain", text: entry.plain }) : null,
     renderPill(found.verdict),
     el("p", { class: "board-reason", text: entry.reason }),
     entry.decisive
@@ -179,6 +180,8 @@ async function run(event) {
       checker: document.querySelector("#demo-transport")?.checked ? config.checker : undefined,
     });
     drawResult(outcome);
+    const summary = document.querySelector("#board-summary");
+    if (summary) { summary.textContent = boardSummary(outcome.verdicts.map((v) => v.verdict)); summary.hidden = false; }
     const allowed = outcome.verdicts.filter((v) => v.verdict.decision !== "refuse").length;
     status.textContent = `Checked at ${new Date().toLocaleTimeString()}: ${allowed} of ${outcome.verdicts.length} suppliers passed the ${policy.require} policy.`;
     window.__pqatOutcome = {

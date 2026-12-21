@@ -1,0 +1,46 @@
+/* make-card.html: the self-serve card maker. Builds on base.css; custom marks only. */
+.mc-promise { background: var(--ok-bg); color: var(--ok); border-radius: 8px; padding: 10px 14px; max-width: 70ch; }
+.mc-promise strong { color: var(--ok); }
+.mc-step h2 { display: flex; align-items: center; gap: 10px; }
+.mc-step .step-n { flex: none; }
+.mc-out:empty { display: none; }
+.mc-out { margin-top: 14px; }
+.mc-found { display: flex; align-items: center; gap: 4px; color: var(--ok); font-weight: 600; margin-top: 14px; }
+.mc-found span { color: var(--ink); }
+.mc-scroll { overflow-x: auto; }
+.mc-files td, .mc-files th { white-space: nowrap; }
+.mc-files td:first-child { white-space: normal; overflow-wrap: anywhere; min-width: 10em; }
+.mc-hash { font-size: 0.82rem; }
+.mc-options { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: flex-end; margin-bottom: 6px; }
+.mc-options > label:first-child { display: grid; gap: 4px; font-size: 0.9rem; font-weight: 600; }
+.mc-verified-line { display: flex; align-items: flex-start; gap: 6px; color: var(--ok); }
+.mc-verified-line strong { color: var(--ink); }
+.mc-verified-line .mark-refused { color: var(--bad); }
+.mc-downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 12px 0; }
+.mc-dl { border: 1px solid var(--line); border-radius: 8px; padding: 14px; background: #fff; display: grid; gap: 6px; align-content: start; }
+.mc-dl h3 { margin: 0; }
+.mc-dl p { margin: 0; }
+.mc-dl button { justify-self: start; }
+.mc-secret { border: 2px solid var(--bad); background: var(--bad-bg); }
+.mc-secret strong { color: var(--bad); }
+button.mc-secret-btn { background: var(--bad); }
+.mc-place { padding-left: 22px; display: grid; gap: 8px; margin: 0 0 14px; }
+.mc-place li { overflow-wrap: anywhere; }
+.mc-note { border-left: 4px solid var(--info); background: #f6f3ee; border-radius: 8px; padding: 12px 14px; margin: 0 0 14px; }
+.mc-note-strong { border-left-color: var(--warn); background: var(--warn-bg); }
+.mc-note h3 { margin: 0 0 4px; font-size: 1rem; }
+.mc-note p { margin: 0; }
+.mc-hand { margin: 0 0 14px; }
+.mc-hand summary, .mc-tech summary { cursor: pointer; color: var(--brand); font-weight: 600; }
+.mc-tech ul { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+a.button.mc-ghost-link { background: transparent; color: var(--brand); border: 1px solid var(--line); }
+.notice-ok { background: var(--ok-bg); color: var(--ok); }
+.notice-info { background: #f1efeb; color: var(--info); }
+.notice + .notice, .mc-out .notice { margin-top: 8px; }
+input[type="file"] { font: inherit; font-weight: 400; max-width: 100%; }
+@media (max-width: 520px) {
+  .mc-step { padding: 16px; }
+  .mc-step h2 { font-size: 1.1rem; }
+  .check-form button:not(.chip), .mc-step > button { width: 100%; }
+  .mc-dl button { justify-self: stretch; }
+}

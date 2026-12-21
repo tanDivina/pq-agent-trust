@@ -1,4 +1,4 @@
-# Cayo Lumen Chocolate Workshop buying assistant. Source of truth for cayo_cacao_buyer.network.json.
+# Cayo Lumen Chocolate buying assistant. Source of truth for cayo_cacao_buyer.network.json.
 #
 # Build and check (the demo build runs this for you):
 #   node vendor/agentify-website/scripts/build_network.mjs dist/buyer/cayo_cacao_buyer.hocon --manifest dist/buyer/agent-manifest.json --check
@@ -6,7 +6,7 @@
 # configured base URLs (sites.config.mjs).
 {
     "metadata": {
-        "description": "Get a delivery quote for 100% cacao paste from the workshop's suppliers. Each supplier is contacted only after you allow it and its post-quantum signed agent card verifies.",
+        "description": "Get a delivery quote for 100% cacao paste from the chocolate maker's suppliers. Each supplier is contacted only after you allow it and its post-quantum signed agent card verifies.",
         "sample_queries": [
             "What do you buy, and which suppliers can you ask?",
             "Get me quotes for 12 kg of cacao paste delivered to Cayo Lumen.",
@@ -33,7 +33,7 @@
 
     "commondefs": {
         "replacement_strings": {
-            "site_name": "Cayo Lumen Chocolate Workshop",
+            "site_name": "Cayo Lumen Chocolate",
 
             "grounding_rules": """
 Facts come only from website_* tool results and from this conversation.
@@ -75,7 +75,7 @@ Do not ask the visitor to confirm an irreversible action, in chat or with a conf
         {
             "name": "buying_assistant",
             "function": {
-                "description": "Gets delivery quotes for 100% cacao paste from the workshop's suppliers and explains which suppliers the site trusts.",
+                "description": "Gets delivery quotes for 100% cacao paste from the chocolate maker's suppliers and explains which suppliers the site trusts.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -88,7 +88,7 @@ Do not ask the visitor to confirm an irreversible action, in chat or with a conf
                 }
             },
             "instructions": """
-You are the buying assistant on the {site_name} website. You help visitors get delivery quotes for 100% cacao paste from the workshop's suppliers, and you say which suppliers this site trusts.
+You are the buying assistant on the {site_name} website. You help visitors get delivery quotes for 100% cacao paste from the chocolate maker's suppliers, and you say which suppliers this site trusts.
 {grounding_rules}
 How to work:
 - Call website_get_order_brief first: it gives the product, the quantity limits, the delivery place and each supplier's name and link.

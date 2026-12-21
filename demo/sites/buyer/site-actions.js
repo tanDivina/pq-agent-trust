@@ -1,4 +1,4 @@
-// Registers the workshop's operations with the agent runtime. Only names in
+// Registers the chocolate maker's operations with the agent runtime. Only names in
 // agent-manifest.json actions.agentTools become website_* tools.
 import { Workshop } from "./js/workshop.js";
 
@@ -11,7 +11,7 @@ class SiteActions {
   static orderBriefAction() {
     return {
       name: "get_order_brief",
-      description: "Read what the workshop buys (product, unit, smallest and largest quantity, delivery place), its supplier trust policy, and each supplier's name, network and page link. Changes nothing. Call it before asking suppliers for quotes.",
+      description: "Read what the chocolate maker buys (product, unit, smallest and largest quantity, delivery place), its supplier trust policy, and each supplier's name, network and page link. Changes nothing. Call it before asking suppliers for quotes.",
       effect: "read",
       inputSchema: {
         type: "object",

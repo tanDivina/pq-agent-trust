@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Make your agent card | PQ Agent Trust demo</title>
+  <meta name="description" content="Make a post-quantum signed agent card for your own open agentic website. Keys are made in your browser tab and never leave it.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/make-card.css">
+  <script type="module" src="js/make-card-page.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="wordmark" href="./">Cayo Lumen Chocolate</a>
+      <nav aria-label="Main">
+        <a href="./#verdicts">Check suppliers</a>
+        <a href="make-card.html" aria-current="page">Sign your site</a>
+        <a href="check.html">Check any agent</a>
+        <a href="./#assistant">Assistant</a>
+        <a href="https://github.com/tanDivina/pq-agent-trust" rel="noopener">Source</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap" id="main">
+    <section class="hero hero-small">
+      <p class="eyebrow">PQ Agent Trust</p>
+      <h1>Make a signed card for your agent site</h1>
+      <p class="lede">Tomás runs an agent site and needs to prove the agent on it is really his. This page makes him a signed card in four steps: it reads his public agent files, makes his keys, signs a card that fingerprints those files, and tells him exactly where to upload it.</p>
+      <p class="mc-promise"><strong>Keys are made in this tab and never leave it.</strong> Nothing is uploaded anywhere. The only network requests are reads of your own public files.</p>
+    </section>
+
+    <section class="panel mc-step" aria-labelledby="s1-title">
+      <h2 id="s1-title"><span class="step-n">1</span> Your site</h2>
+      <p>Paste the address where your <code>agent-manifest.json</code> lives. A site in a folder works too, for example a GitHub Pages project at <code>https://you.github.io/project/</code>.</p>
+      <form id="site-form" class="check-form" novalidate>
+        <label class="wide" for="site-url">Site address
+          <input id="site-url" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://you.github.io/project/" required aria-describedby="site-help">
+        </label>
+        <button type="submit" id="read-btn">Read my site</button>
+        <div class="quick" id="site-quick"><span class="muted small">Try a demo supplier:</span> </div>
+      </form>
+      <p id="site-help" class="small muted">This page reads agent-manifest.json and the network files it lists, without cookies. Your host must allow cross-origin reads (CORS), which GitHub Pages, Netlify and Vercel do by default.</p>
+      <div id="site-result"></div>
+    </section>
+
+    <section class="panel mc-step" aria-labelledby="s2-title">
+      <h2 id="s2-title"><span class="step-n">2</span> Your keys</h2>
+      <p>Two key pairs, made together: Ed25519, the classic one every agent understands, and ML-DSA-65, the post-quantum one (NIST FIPS 204). A forger would have to break both.</p>
+      <button type="button" id="keys-btn" disabled>Make my keys</button>
+      <div id="keys-result" class="mc-out"></div>
+    </section>
+
+    <section class="panel mc-step" aria-labelledby="s3-title">
+      <h2 id="s3-title"><span class="step-n">3</span> Sign and download</h2>
+      <div class="mc-options">
+        <label for="days">Valid for (days)
+          <input id="days" type="number" min="1" max="90" step="1" value="90" aria-describedby="days-help">
+        </label>
+        <label class="check-inline" for="add-pointer">
+          <input id="add-pointer" type="checkbox" checked>
+          Add the card pointer to my agent-manifest.json for me
+        </label>
+      </div>
+      <p id="days-help" class="small muted">Agents refuse cards that are valid for more than 90 days, so a short life is a feature: sign again before it runs out (step 5 shows how).</p>
+      <button type="button" id="sign-btn" disabled>Sign my card</button>
+      <div id="sign-result" class="mc-out"></div>
+    </section>
+
+    <section class="panel mc-step" aria-labelledby="s4-title">
+      <h2 id="s4-title"><span class="step-n">4</span> Upload, then check it live</h2>
+      <div id="place-result"><p class="muted">Sign your card first. The upload steps for your site appear here.</p></div>
+    </section>
+
+    <section class="panel mc-step" aria-labelledby="s5-title">
+      <h2 id="s5-title"><span class="step-n">5</span> Changed your agent? Sign again</h2>
+      <p>The card fingerprints your files, so any edit to the manifest or a network file needs a fresh card. Sign it with the same key file: your key id stays the same, so partners who pinned you keep trusting you.</p>
+      <form id="resign-form" class="check-form" novalidate>
+        <label class="wide" for="key-file">Your key file (ends in .key.json)
+          <input id="key-file" type="file" accept=".json,application/json">
+        </label>
+        <button type="submit" id="resign-btn">Sign again with this key</button>
+      </form>
+      <p class="small muted">Uses the site address from step 1 and reads your files fresh. The key file is read in this tab only.</p>
+      <div id="resign-result" class="mc-out"></div>
+    </section>
+
+    <details class="panel mc-tech">
+      <summary>Technical details</summary>
+      <ul>
+        <li>The card follows <code>pq-agent-card/v1</code>: the site base, the SHA-256 of <code>agent-manifest.json</code> and of every network file, signed with Ed25519 and ML-DSA-65 over the RFC 8785 canonical JSON. Both signatures cover the same bytes and are bound to the document type.</li>
+        <li>The key id (kid) is the SHA-256 of both public keys. Partners pin the kid; a card signed by any other key is refused, even if it is otherwise valid.</li>
+        <li>Because the card fingerprints the manifest, the <code>pq_trust.card</code> pointer has to be in the manifest before signing. With the box in step 3 ticked, this page adds it and signs the new manifest, so you upload both files together.</li>
+        <li>Without the pointer, agents still find the card: they look next to your manifest at <code>&lt;your folder&gt;/.well-known/pq-agent-card.json</code>, then at the host root.</li>
+        <li>Keys come from the browser's secure random generator (<code>crypto.getRandomValues</code>) through the open source <code>@noble</code> libraries. They exist only in this tab's memory until you download them, and are gone when you close it.</li>
+        <li>Before you download, the page runs the same verifier other agents use against your files in memory, with your new kid pinned.</li>
+      </ul>
+    </details>
+    <p id="mc-status" role="status" aria-live="polite" class="status-line"></p>
+  </main>
+  <footer class="footer">
+    <div class="wrap"><p>PQ Agent Trust, open source under Apache-2.0. This page runs entirely in your browser.</p></div>
+  </footer>
+</body>
+</html>

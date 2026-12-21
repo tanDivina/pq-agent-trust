@@ -124,3 +124,20 @@ describe("terminal verifier (scripts/verify.mjs), pure parts", () => {
     assert.match(text, /Verdict {2}refuse \(invalid\)/);
   });
 });
+
+import { plainLine, boardSummary } from "../src/board.js";
+
+test("plain verdict lines lead with words, not check names", () => {
+  assert.equal(plainLine({ decision: "allow", level: "pq-hybrid" }), "Verified. Same publisher the buyer saved.");
+  assert.equal(plainLine({ decision: "refuse", level: "invalid" }, { name: "trusted-kid" }), "Refused. Someone else signed this.");
+  assert.equal(plainLine({ decision: "refuse", level: "classical-only" }), "Refused. Old-style signature only.");
+  assert.equal(plainLine({ decision: "warn", level: "classical-only" }), "Allowed with a warning. Old-style signature only.");
+  assert.equal(plainLine({ decision: "refuse", level: "invalid" }, { name: "network-sha256" }), "Refused. Its files changed after signing.");
+  assert.equal(plainLine({ decision: "refuse", level: "missing" }), "Refused. No signed card.");
+});
+
+test("board summary counts the suppliers that are safe to ask", () => {
+  assert.equal(boardSummary([{ decision: "allow" }, { decision: "refuse" }, { decision: "refuse" }]), "1 of 3 suppliers is safe to ask. The buying agent only talks to that one.");
+  assert.equal(boardSummary([{ decision: "refuse" }]), "No supplier is safe to ask, so the buying agent orders nothing.");
+  assert.equal(boardSummary([]), "");
+});

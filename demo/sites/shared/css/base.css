@@ -200,3 +200,30 @@ a.button:hover { filter: brightness(1.12); }
 .board-consent { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 14px; }
 .board-consent p { margin: 0; flex: 1 1 420px; }
 .board-consent[hidden] { display: none; }
+
+/* Dec 21 2026: persona switch, plain verdict lines, "why two signatures", developer drawer. */
+.hero-sub { color: var(--muted); max-width: 62ch; }
+.roles { display: grid; gap: 12px; }
+.roles-title { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0; }
+.role { display: grid; gap: 4px; background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--brand); border-radius: var(--radius); padding: 14px 16px; color: var(--ink); text-decoration: none; }
+.role:hover, .role:focus-visible { border-color: var(--brand); box-shadow: 0 2px 10px rgba(59, 36, 24, 0.12); }
+.role-who { font-weight: 700; font-size: 1.05rem; }
+.role-what { color: var(--muted); font-size: 0.93rem; }
+.role-go { color: var(--brand); font-weight: 600; font-size: 0.93rem; }
+.role-go::after { content: " \2192"; }
+.board-plain { font-weight: 700; font-size: 1.02rem; margin: 6px 0 4px; }
+.board-summary { font-weight: 700; font-size: 1.1rem; margin: 0 0 12px; }
+.why-two { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.why-two h2 { margin-top: 0; }
+.developers > details > summary { cursor: pointer; list-style: none; }
+.developers > details > summary::-webkit-details-marker { display: none; }
+.developers > details > summary h2 { display: inline; font-size: 1.2rem; }
+.developers > details > summary::before { content: "+ "; font-weight: 700; color: var(--brand); }
+.developers > details[open] > summary::before { content: "\2212 "; }
+.developers details .steps { margin-top: 18px; }
+@media (max-width: 760px) {
+  .why-two { grid-template-columns: 1fr; }
+  .topbar-inner { flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 10px; padding-bottom: 10px; }
+  .topbar nav { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; gap: 16px; padding-bottom: 4px; }
+  .topbar nav a { white-space: nowrap; font-size: 0.9rem; }
+}

@@ -1,4 +1,4 @@
-// The workshop's page object: what it buys and from whom. The page, the site actions and
+// The chocolate maker's page object: what it buys and from whom. The page, the site actions and
 // the scripted demo all read it here, so the rules live in one place.
 import { trustLog } from "./pqat.js";
 

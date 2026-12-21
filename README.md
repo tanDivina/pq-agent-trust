@@ -20,7 +20,7 @@ Entry for the [Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.
 
 ## For judges: what to look at in one minute
 
-1. Open https://pqtrust.hero-apps.com/. A chocolate workshop's buying agent wants a price from
+1. Open https://pqtrust.hero-apps.com/. A small chocolate maker's buying agent wants a price from
    three supplier agents, each on its own origin. The page names the three supplier sites and asks
    before contacting them (spec 3.2). Click **Check the three suppliers** and your browser
    fetches and checks each supplier's card. Nothing is precomputed.
