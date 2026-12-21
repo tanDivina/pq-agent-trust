@@ -66,7 +66,8 @@ export async function fetchPublic(url, { fetchImpl = globalThis.fetch, accept = 
 
 /**
  * Find a peer's card URL: an explicit URL, then the manifest's pq_trust.card pointer when
- * a site base is known (same origin only), then /.well-known/pq-agent-card.json.
+ * a site base is known (same origin only), then .well-known/pq-agent-card.json next to a
+ * sub-path site's manifest, then /.well-known/pq-agent-card.json at the host root.
  */
 export async function discoverCardUrls({ host, cardUrl, siteBase, fetchImpl = globalThis.fetch }) {
   const urls = [];
@@ -83,6 +84,14 @@ export async function discoverCardUrls({ host, cardUrl, siteBase, fetchImpl = gl
     } catch {
       // Fall through to the well-known path.
     }
+  }
+  // A site served from a sub-path (for example user.github.io/project/) cannot publish at the
+  // host root, so also look next to its agent-manifest.json.
+  if (siteBase) {
+    try {
+      const sub = new URL(siteBase);
+      if (sub.pathname !== "/") urls.push(new URL(CARD_PATH.replace(/^\/+/, ""), sub).href);
+    } catch { /* a bad base is reported by the verifier */ }
   }
   if (host) urls.push(`${schemeFor(host)}//${host}/${CARD_PATH}`);
   return [...new Set(urls)];

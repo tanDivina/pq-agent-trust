@@ -298,6 +298,15 @@ export async function verifyPeer(opts = {}) {
       text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
       card = JSON.parse(text);
     } catch {
+      // Many static hosts answer every unknown path with the site's own HTML page (SPA
+      // fallback). That means "no card here", not "a broken card".
+      if (typeof text === 'string' && /^\s*</.test(text)) {
+        add('fetch', false, `${cardUrl} answered with a web page, not a card`);
+        const warn = policy.onMissingCard === 'warn';
+        return finish(warn ? 'warn' : 'refuse', 'missing',
+          warn ? `No post-quantum agent card was found for ${host}; continuing because the policy allows it.`
+            : `No post-quantum agent card was found for ${host}, and this site requires one.`);
+      }
       add('fetch', false, `${cardUrl} is not valid UTF-8 JSON`);
       return finish('refuse', 'invalid', 'The agent card is not valid JSON.');
     }

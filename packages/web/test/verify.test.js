@@ -284,7 +284,7 @@ test('oversized card and non-JSON card are refused', async () => {
   assert.equal(v1.decision, 'refuse');
   assert.equal(v1.level, 'invalid');
   assert.match(v1.reason, /64 KB/);
-  const v2 = await verifyPeer({ host: 'courier.example', fetch: mockFetch(new Map([[cardUrl, new TextEncoder().encode('<html>')]])) });
+  const v2 = await verifyPeer({ host: 'courier.example', fetch: mockFetch(new Map([[cardUrl, new TextEncoder().encode('{"v": 1,')]])) });
   assert.equal(v2.level, 'invalid');
 });
 
@@ -383,4 +383,14 @@ test('name from a card whose signature fails is not surfaced', async () => {
   const legacy = makeSite({ host: 'legacy.example', network: 'legacy_courier', classicalOnly: true });
   const l = await verifyPeer({ host: 'legacy.example', fetch: mockFetch(legacy.files) });
   assert.equal(l.name, 'Isla Courier', 'a correctly signed classical card still shows who it is');
+});
+
+test('a host that answers the card path with its HTML page has no card (missing, not invalid)', async () => {
+  const spa = new Map([['https://shop.example/.well-known/pq-agent-card.json',
+    () => new Response('<!doctype html><html><body>shop</body></html>', { status: 200, headers: { 'content-type': 'text/html' } })]]);
+  const v = await verifyPeer({ host: 'shop.example', fetch: mockFetch(spa) });
+  assert.equal(v.level, 'missing');
+  assert.equal(v.decision, 'refuse');
+  const warn = await verifyPeer({ host: 'shop.example', policy: { on_missing_card: 'warn' }, fetch: mockFetch(spa) });
+  assert.equal(warn.decision, 'warn');
 });
