@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PQ Agent Trust demo | Cayo Lumen Chocolate</title>
-  <meta name="description" content="A buying agent that checks every supplier agent's post-quantum signed identity card before it talks to it. Open source demo of PQ Agent Trust.">
+  <meta name="description" content="A buying agent that checks every supplier agent's post-quantum signed ID before it talks to it. Open source demo of PQ Agent Trust.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/assistant.css">
@@ -32,7 +32,7 @@
         <p class="eyebrow">Live demo. The suppliers are fictional; every check is real.</p>
         <h1>Before your agent listens to another site's agent, check who wrote its instructions.</h1>
         <p class="lede">Cayo Lumen Chocolate, a small chocolate maker, lets its buying agent ask three cacao suppliers for a price. One supplier's site was hacked: its agent now asks buyers for their card number. Your browser catches it before the AI reads a word.</p>
-        <p class="hero-sub">How: every supplier's agent carries a signed identity card. It is signed twice, the classic way and with ML-DSA, the new NIST post-quantum standard, so the proof still holds after 2030.</p>
+        <p class="hero-sub">How: every supplier's agent carries a signed ID, a small public file that says who published the agent and fingerprints its instructions. It is signed twice, the classic way and with ML-DSA, the new NIST post-quantum standard, so the proof still holds after 2030.</p>
         <p class="hero-actions"><a class="button" href="#verdicts">Run the check</a> <a href="make-card.html">or sign your own agent site</a></p>
       </div>
       <aside class="roles" aria-labelledby="roles-heading">
@@ -55,12 +55,12 @@
       <div class="board-head">
         <div>
           <h2 id="board-heading">Three suppliers, three verdicts</h2>
-          <p class="muted">A buying agent wants a price for cacao paste from three supplier agents, each on its own website. Your browser checks each one's card itself. Nothing below is precomputed.</p>
+          <p class="muted">A buying agent wants a price for cacao paste from three supplier agents, each on its own website. Your browser checks each one's signed ID itself. Nothing below is precomputed.</p>
         </div>
         <p id="demo-status" role="status" class="status-line">Not checked yet.</p>
       </div>
       <div id="board-consent" class="board-consent panel">
-        <p><strong>Your browser will contact three other websites:</strong> <span id="consent-origins">the three supplier sites</span>. It fetches each one's public agent card, manifest and network file, checks the signatures, and asks for a quote. No personal data or key is sent; like any web request, each site sees your IP address. This is the same approval the open agentic web spec asks for before an agent contacts a partner.</p>
+        <p><strong>Your browser will contact three other websites:</strong> <span id="consent-origins">the three supplier sites</span>. It fetches each one's signed ID and agent files, checks the signatures, and asks for a quote. No personal data or key is sent; like any web request, each site sees your IP address. This is the same approval the open agentic web spec asks for before an agent contacts a partner.</p>
         <button id="board-run" type="button">Check the three suppliers</button>
       </div>
       <p id="board-summary" class="board-summary" role="status" hidden></p>
@@ -72,7 +72,7 @@
     <section class="panel why-two" aria-labelledby="why-heading">
       <div>
         <h2 id="why-heading">Why two signatures</h2>
-        <p>Today's signatures (RSA, ECDSA, Ed25519) are ones a large quantum computer could forge. NIST has set the dates for moving off them, and identity formats stay in use for years. So every card is signed with Ed25519 and with ML-DSA-65 (FIPS 204), and both must check out. A forger would have to break both.</p>
+        <p>Today's signatures (RSA, ECDSA, Ed25519) are ones a large quantum computer could forge. NIST has set the dates for moving off them, and identity formats stay in use for years. So every signed ID is signed with Ed25519 and with ML-DSA-65 (FIPS 204), and both must check out. A forger would have to break both.</p>
       </div>
       <aside class="stat stat-inline" aria-labelledby="stat-heading">
         <p class="stat-figure" id="stat-heading"><span>2030</span><span class="stat-sep">then</span><span>2035</span></p>
@@ -101,7 +101,7 @@
     <section id="demo" class="demo" aria-labelledby="demo-heading">
       <div class="demo-main panel">
         <h2 id="demo-heading">Run it again, your way</h2>
-        <p class="muted">Change the quantity or the policy and the two agents go through the whole exchange again: a signed quote request, the card checks, a quote from the supplier's signed offer, and a signed order draft. No AI key is needed for this part.</p>
+        <p class="muted">Change the quantity or the policy and the two agents go through the whole exchange again: a signed quote request, the ID checks, a quote from the supplier's signed offer, and a signed order draft. No AI key is needed for this part.</p>
         <form id="demo-form" class="demo-form">
           <label>Quantity (kg)
             <input id="demo-qty" type="number" min="1" max="40" step="1" value="12" required>
@@ -135,7 +135,7 @@
       <details>
         <summary><h2 id="dev-heading">For developers and judges: how the check works, and how to repeat it</h2></summary>
     <section class="steps" aria-label="What the buyer's browser checks">
-      <div class="step"><span class="step-n">1</span><h3>Find the card</h3><p>Each supplier publishes <code>/.well-known/pq-agent-card.json</code>, pointed to from its <code>agent-manifest.json</code>.</p></div>
+      <div class="step"><span class="step-n">1</span><h3>Find the signed ID (the agent card)</h3><p>Each supplier publishes <code>/.well-known/pq-agent-card.json</code>, pointed to from its <code>agent-manifest.json</code>.</p></div>
       <div class="step"><span class="step-n">2</span><h3>Check both signatures and the key</h3><p>Ed25519 and ML-DSA-65 over the same canonical bytes (RFC 8785), by the key id the buyer pinned. A stripped signature counts as an attack.</p></div>
       <div class="step"><span class="step-n">3</span><h3>Check the files</h3><p>The card holds SHA-256 hashes of the manifest and the agent network. One edited line breaks the match.</p></div>
     </section>
@@ -166,7 +166,7 @@
       <ul>
         <li>After the check passes, the runtime fetches the supplier's files again. A hostile host could serve different bytes the second time. Closing that gap needs a hook in the reference runtime.</li>
         <li>When a supplier is refused, the AI model is told "The user declined", not the real reason. The real reason is shown in the chat and the trust log.</li>
-        <li>The post-quantum library (@noble/post-quantum) is open source and tested here against NIST ACVP vectors, but it has not been independently audited. The hybrid design means a flaw in it alone cannot forge a card.</li>
+        <li>The post-quantum library (@noble/post-quantum) is open source and tested here against NIST ACVP vectors, but it has not been independently audited. The hybrid design means a flaw in it alone cannot forge a signed ID.</li>
         <li>Supplier signing keys are made at build time and kept outside the published files. Prices are pre-signed offers, because the suppliers' secret keys never reach a browser.</li>
       </ul>
     </section>
@@ -174,7 +174,7 @@
 
   <footer class="footer">
     <div class="wrap">
-      <p><a href="https://github.com/tanDivina/pq-agent-trust" rel="noopener">PQ Agent Trust</a>, open source under Apache-2.0. An entry for the Open Agentic Web Challenge. Built by someone who runs a small cacao farm in Panama and sells 100% cacao paste. Cayo Lumen and the suppliers here are fictional, and prices are demo data; the buying problem is not. This site's own card: <a href=".well-known/pq-agent-card.json">.well-known/pq-agent-card.json</a>.</p>
+      <p><a href="https://github.com/tanDivina/pq-agent-trust" rel="noopener">PQ Agent Trust</a>, open source under Apache-2.0. An entry for the Open Agentic Web Challenge. Built by someone who runs a small cacao farm in Panama and sells 100% cacao paste. Cayo Lumen and the suppliers here are fictional, and prices are demo data; the buying problem is not. This site's own signed ID (agent card): <a href=".well-known/pq-agent-card.json">.well-known/pq-agent-card.json</a>.</p>
     </div>
   </footer>
 </body>
