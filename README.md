@@ -11,7 +11,7 @@ model. A tampered, re-signed, copied or classical-only peer is refused, as long 
 the peer's key id (without a pin, a valid card is only a warning). A small Go service reports
 whether a site's TLS already uses the hybrid post-quantum key exchange X25519MLKEM768.
 
-**Live demo: https://pqtrust.hero-apps.com/** (no key, no sign-up, nothing to click)
+**Live demo: https://pqtrust.hero-apps.com/** (no key, no sign-up, one click)
 
 Entry for the [Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.com/)
 (Cognizant, MIT NANDA, Mozilla, AWS). Track 2, technology components. Topic: identity and trust.
@@ -21,8 +21,9 @@ Entry for the [Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.
 ## For judges: what to look at in one minute
 
 1. Open https://pqtrust.hero-apps.com/. A chocolate workshop's buying agent wants a price from
-   three supplier agents, each on its own origin. Your browser fetches and checks each supplier's
-   card as the page loads. Nothing is precomputed.
+   three supplier agents, each on its own origin. The page names the three supplier sites and asks
+   before contacting them (spec 3.2). Click **Check the three suppliers** and your browser
+   fetches and checks each supplier's card. Nothing is precomputed.
 
    | Supplier | What we did to it | Verdict | Deciding check |
    | --- | --- | --- | --- |
@@ -155,7 +156,7 @@ npm run start:checker   # checker on http://localhost:8090 (GET /check?url=https
 npm run start:demo      # buyer http://localhost:8080/, suppliers http://127.0.0.1:8081-8083/
 ```
 
-Open http://localhost:8080/. The three suppliers are checked as the page loads; **Ask the
+Open http://localhost:8080/. Click **Check the three suppliers** to approve contacting them; **Ask the
 suppliers** runs the exchange again with your quantity and policy. No AI key is needed for the
 scripted agents. `check.html` checks any agent site: the card in your browser, the TLS report from the
 checker. Or `node scripts/e2e.mjs --keep` builds, tests, then leaves both running.
