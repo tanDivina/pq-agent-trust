@@ -82,8 +82,13 @@ async function main() {
       console.log(`      --local-dist: ${Object.values(SITES).map((s) => new URL(s.base).origin).join(", ")} answered from dist/`);
     }
 
-    // 0. First impression: the page checks the three suppliers on load, with no click.
+    // 0. First impression: the page names the three supplier origins and contacts none of
+    // them until the visitor approves (spec section 3.2), then checks all three.
     await page.goto(SITES.buyer.base, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("#board-run", { timeout: 60000 });
+    await new Promise((r) => setTimeout(r, 1500));
+    if (await page.$eval("body", (b) => b.dataset.demo !== undefined)) throw new Error("The board ran before the visitor approved.");
+    await page.click("#board-run");
     await page.waitForSelector("body[data-demo]", { timeout: 60000 });
     const hero = await page.$eval("h1", (e) => e.textContent);
     console.log(`      hero: "${hero}"`);

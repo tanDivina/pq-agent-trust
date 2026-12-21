@@ -46,9 +46,13 @@
       <div class="board-head">
         <div>
           <h2 id="board-heading">Three suppliers, three verdicts</h2>
-          <p class="muted">A buying agent wants a price for cacao paste from three supplier agents, each on its own website. Your browser just fetched and checked each one's card. Nothing below is precomputed.</p>
+          <p class="muted">A buying agent wants a price for cacao paste from three supplier agents, each on its own website. Your browser checks each one's card itself. Nothing below is precomputed.</p>
         </div>
-        <p id="demo-status" role="status" class="status-line">Checking the three suppliers in your browser...</p>
+        <p id="demo-status" role="status" class="status-line">Not checked yet.</p>
+      </div>
+      <div id="board-consent" class="board-consent panel">
+        <p><strong>Your browser will contact three other websites:</strong> <span id="consent-origins">the three supplier sites</span>. It fetches each one's public agent card, manifest and network file, checks the signatures, and asks for a quote. Nothing about you is sent. This is the same approval the open agentic web spec asks for before an agent contacts a partner.</p>
+        <button id="board-run" type="button">Check the three suppliers</button>
       </div>
       <ul id="demo-suppliers" class="board"></ul>
       <p id="board-transport" class="board-transport muted" hidden></p>

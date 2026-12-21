@@ -66,7 +66,7 @@ function boardColumn(supplier, scenario, found) {
   const setup = scenario ? el("div", {}, el("p", { class: "board-k", text: "What we did to this site" }), el("p", { class: "board-setup", text: scenario.setup })) : null;
   const item = el("li", { class: "board-col", "data-host": supplier.host, "data-state": found ? found.verdict.decision : "pending" }, head, setup);
   if (!found) {
-    item.append(el("p", { class: "board-k", text: "What your browser found" }), el("span", { class: "pill pill-pending", text: "Checking..." }));
+    item.append(el("p", { class: "board-k", text: "What your browser found" }), el("span", { class: "pill pill-pending", text: document.body.dataset.running ? "Checking..." : "Not checked yet" }));
     return item;
   }
   const entry = boardEntry(found.verdict);
@@ -160,6 +160,7 @@ async function run(event) {
   const policy = { require: policySelect.value };
   setVisitorPolicy(policy);
   runButton.disabled = true;
+  document.body.dataset.running = "1";
   status.textContent = "Checking the three suppliers in your browser...";
   delete document.body.dataset.demo;
   delete document.body.dataset.board;
@@ -193,6 +194,7 @@ async function run(event) {
     trace.add({ actor: "Page", status: "bad", title: "Demo stopped", detail: error.message });
     document.body.dataset.demo = "error";
   } finally {
+    delete document.body.dataset.running;
     runButton.disabled = false;
   }
 }
@@ -234,6 +236,17 @@ async function drawVerifySteps() {
 
 form.addEventListener("submit", run);
 drawVerifySteps();
-// The checks need no key and no click, so run them once on load: a visitor sees real
-// verdicts first and the explanation second.
-run();
+// Spec section 3.2: name the partner origins and get the visitor's approval before the
+// first contact. So the board waits for a click instead of running on load.
+const consentBox = document.querySelector("#board-consent");
+const consentRun = document.querySelector("#board-run");
+Workshop.suppliers().then((list) => {
+  const origins = document.querySelector("#consent-origins");
+  if (origins && list.length) origins.textContent = list.map((s) => s.host).join(", ");
+});
+drawBoard();
+consentRun?.addEventListener("click", async () => {
+  consentRun.disabled = true;
+  await run();
+  if (consentBox) consentBox.hidden = true;
+});
