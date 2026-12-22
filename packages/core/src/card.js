@@ -113,7 +113,9 @@ function parseIso(s) {
 }
 
 function withoutSigs(proof) {
-  const p = {};
+  // No prototype: on a plain object, assigning a member named __proto__ would drop it silently,
+  // and the signature would not cover it.
+  const p = Object.create(null);
   for (const k of Object.keys(proof)) if (!SIG_FIELDS.includes(k)) p[k] = proof[k];
   return p;
 }

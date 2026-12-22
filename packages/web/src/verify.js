@@ -239,6 +239,8 @@ const CORE_REASONS = {
  *   pinStore    pin store (pins.js) used when kids is empty: trust on first use, then pinned,
  *               with a ratchet on key rotation. Without kids and without a store the best
  *               possible decision is "warn": an unpinned signature proves no more than TLS.
+ *   minCreated  refuse cards issued before this date. For callers that pin kids in a file; a pinStore
+ *               remembers the newest issue date by itself (rollback protection).
  *   policy      see normalizePolicy().
  *   checker     readiness checker URL (service root or /check). Optional.
  *   now, fetch, timeoutMs, signal
@@ -263,7 +265,7 @@ export async function verifyPeer(opts = {}) {
   };
 
   // Resolve host and card URL.
-  let host = opts.host ? String(opts.host).toLowerCase() : null;
+  let host = opts.host ? String(opts.host).toLowerCase().replace(/^([^:]+):443$/, '$1') : null;
   if (!host && opts.origin) host = hostOf(opts.origin);
   let cardUrl = opts.cardUrl || null;
   if (!cardUrl && host) {
@@ -332,7 +334,14 @@ export async function verifyPeer(opts = {}) {
   const explicitKids = splitList(opts.kids);
   const store = explicitKids.length ? null : (opts.pinStore || null);
   let storedKids = [];
-  try { storedKids = store ? splitList(store.get(host)) : []; } catch { storedKids = []; }
+  let newestSeen = null;
+  try {
+    storedKids = store ? splitList(store.get(host)) : [];
+    newestSeen = opts.pinStore?.getNewest?.(host) || null;
+  } catch (e) {
+    add('pin-store', false, `saved pins could not be read (${e?.message || e})`);
+    return finish('refuse', 'invalid', `The saved keys could not be read, so ${host} cannot be recognised.`);
+  }
   const kids = explicitKids.length ? explicitKids : storedKids;
   base.pinned = kids.length > 0;
   base.pinSource = explicitKids.length ? 'caller' : storedKids.length ? 'store' : store ? 'first-use' : 'none';
@@ -386,6 +395,18 @@ export async function verifyPeer(opts = {}) {
       : 'The card is not bound to any website origin.');
   }
 
+  // 3b. Rollback: an older card with its older files still verifies until it expires.
+  const createdMs = Date.parse(card.proof.created);
+  const floors = [opts.minCreated, newestSeen].filter((d) => d != null).map((d) => (d instanceof Date ? d.getTime() : Date.parse(d)));
+  if (floors.length) {
+    const floor = Math.max(...floors);
+    if (!add('newest-version', createdMs >= floor, createdMs >= floor ? `issued ${card.proof.created}, not older than the last version seen`
+      : Number.isNaN(floor) ? 'the earliest accepted issue date is not a valid date'
+        : `issued ${card.proof.created}, but a version from ${new Date(floor).toISOString()} is already known`)) {
+      return finish('refuse', 'invalid', `${host} is serving an older version of its signed files than the one already seen.`);
+    }
+  }
+
   // 4. File bindings: manifest + network definitions, by SHA-256.
   const bind = await checkBindings({ card, host, siteBase, opts, fetchImpl, timeoutMs, add });
   if (!bind.ok) return finish('refuse', bind.level, bind.reason);
@@ -417,13 +438,17 @@ export async function verifyPeer(opts = {}) {
       'The card is signed with Ed25519 only. Allowed by policy, but it is not protected against quantum attacks.', { readiness });
   }
   const what = bind.files > 0
-    ? 'Post-quantum hybrid signature verified, and the published agent files match the card.'
+    ? 'Post-quantum hybrid signature verified, and the manifest and network files match the card.'
     : 'Post-quantum hybrid signature verified.';
   if (!kids.length && !store) {
     return finish('warn', 'pq-hybrid',
       `${what} No key is pinned for ${host}, so this proves no more than the TLS connection; pin the key id to get post-quantum identity.`, { readiness });
   }
+  if (bind.uncovered) {
+    return finish('warn', 'pq-hybrid', `The signatures are valid, but the card does not cover ${bind.uncovered}, so those files were not checked.`, { readiness });
+  }
   try {
+    if (!(Date.parse(newestSeen) >= createdMs)) opts.pinStore?.setNewest?.(host, card.proof.created);
     if (store && !kids.length) store.set(host, [v.kid]);
     else if (store && v.pinnedVia && v.pinnedVia !== v.kid) store.set(host, [...new Set(storedKids.map((k) => (k === v.pinnedVia ? v.kid : k)))]);
   } catch { /* a failing store must not turn an allow into a crash */ }
@@ -447,7 +472,7 @@ async function checkBindings({ card, host, siteBase, opts, fetchImpl, timeoutMs,
 
   if (!site.manifest && nets.length === 0) {
     add('manifest-sha256', true, 'card binds no agent files (identity card only)', { advisory: true });
-    return { ok: true, files: 0, networks: null };
+    return { ok: true, files: 0, networks: null, uncovered: 'any agent files' };
   }
 
   // The runtime always loads <site base>/agent-manifest.json, so that is what the card must bind.
@@ -482,6 +507,7 @@ async function checkBindings({ card, host, siteBase, opts, fetchImpl, timeoutMs,
   }
   const liveNets = Array.isArray(manifest?.networks) ? manifest.networks : [];
   let files = 1;
+  const missed = wanted.length ? [] : liveNets.map((n) => String(n?.name || '')).filter((n) => !nets.some((c) => c.name === n));
 
   for (const net of nets) {
     const name = String(net.name || '');
@@ -517,7 +543,7 @@ async function checkBindings({ card, host, siteBase, opts, fetchImpl, timeoutMs,
     }
     files += 1;
   }
-  return { ok: true, files, networks: nets.map((n) => String(n.name || '')) };
+  return { ok: true, files, networks: nets.map((n) => String(n.name || '')), uncovered: missed.length ? `the network ${missed.join(', ')}` : null };
 }
 
 async function runChecker(fetchImpl, endpoint, host, signal) {

@@ -33,7 +33,7 @@ export function peerOf(ref, base) {
  */
 export function guardConsent(engine, config = {}) {
   if (!engine || typeof engine !== 'object') throw new TypeError('guardConsent needs the runtime engine');
-  const cfg = config && (config.policy || config.peers || config.onVerdict || config.checker || config.verify) ? config : { policy: config };
+  const cfg = config && (config.policy || config.peers || config.onVerdict || config.checker || config.verify || config.pinStore) ? config : { policy: config };
   const policy = normalizePolicy(cfg.policy);
   const peers = cfg.peers && typeof cfg.peers === 'object' ? cfg.peers : {};
   const previous = engine.onConsent;
@@ -64,6 +64,7 @@ export function guardConsent(engine, config = {}) {
         host,
         cardUrl: peer?.card,
         kids: peer?.kids,
+        minCreated: peer?.min_created,
         networks: peer?.networks,
         policy,
         checker: cfg.checker,

@@ -24,6 +24,7 @@
     "test:browser": "npm run test:browser -w @pq-agent-trust/web && npm run headless -w @pq-agent-trust/demo",
     "e2e": "node scripts/e2e.mjs",
     "verify": "node scripts/verify.mjs",
+    "eval:attacks": "node eval/attack-eval.mjs --verbose",
     "start:checker": "cd checker && PORT=8090 go run ./cmd/pqcheck serve",
     "start:demo": "npm run dev -w @pq-agent-trust/demo"
   }

@@ -120,9 +120,10 @@ node conformance/check_site.mjs https://pqtrust.hero-apps.com/
 script was not yet in the challenge repo on Dec 11 2026. Run it on every site when it lands.
 
 One honest gap: the assistant path needs a visitor's own key (Otari or OpenRouter). It was tested
-by driving the runtime's real consent card in headless Chrome, not with a paid model.
+by driving the runtime's real consent card in headless Chrome, and once by hand with a paid model
+(Dec 14 2026).
 
-Demo cards are valid until 2027-02-01.
+Demo cards are valid until 2027-03-15.
 
 ## What is in the repo
 
@@ -232,7 +233,7 @@ is `invalid` (downgrade), never `classical-only`.
 
 Works locally, verified Dec 11 2026 (`npm test`, `npm run e2e`):
 
-- All unit and integration tests: core 63, web 39, demo 43 Node tests; Go tests incl. local TLS
+- All unit and integration tests: core 63, web 43, demo 58 Node tests; Go tests incl. local TLS
   servers with and without X25519MLKEM768, SSRF guards and MCP; headless Chrome badge smoke test.
 - The scripted buyer agent verifies Isla Cacao (pq-hybrid), refuses Quick Cacao and Old Mill
   (classical-only under `require: pq-hybrid`), then signs an order draft. Under `classical-ok`,
@@ -248,7 +249,7 @@ Works locally, verified Dec 11 2026 (`npm test`, `npm run e2e`):
   metadata address is blocked (403).
 - `<pq-agent-badge>` on each supplier page, pinned to the buyer's key ids: verified, refused
   (invalid: key not pinned), refused (classical-only).
-- Every card expires 2027-02-01 (`PQAT_CARD_EXPIRES`); the build fails if a card would expire
+- Every card expires 2027-03-15 (`PQAT_CARD_EXPIRES`); the build fails if a card would expire
   before judging ends (2027-01-25). Each `dist/<site>/` gets a `.vercelignore`.
 
 Only works after deploy:
@@ -258,12 +259,12 @@ Only works after deploy:
 - Cross-origin card checks of third-party sites from `check.html` need those sites to send CORS
   headers; most big sites have no card and no CORS, which the page reports as unreachable.
 - The LLM assistant path needs a visitor's key (Otari or OpenRouter); it was tested by driving
-  the consent hook, not with a real model.
+  the consent hook, and once with a real model on the live site (Dec 14 2026, qwen3.8-flash).
 - A production build can be checked before it is deployed: build with the real `PQAT_BASE_*`
   URLs, then `node demo/scripts/headless-run.mjs --local-dist` with the same env. Chrome answers
   those four origins from `demo/dist/`, and the readiness checker is asked for real.
 - Deploying needs: one static host per demo site with the real https base URLs in
-  `PQAT_BASE_*`, built after Nov 3 2026 so the fixed 2027-02-01 expiry is within the 90-day limit, keys kept outside
+  `PQAT_BASE_*`, built after Dec 15 2026 so the fixed 2027-03-15 expiry is within the 90-day limit, keys kept outside
   the repo (`PQAT_KEY_DIR`), the checker hosted (Cloud Run or similar) and its URL in
   `PQAT_CHECKER` (the origin or the `/check` URL), then a `curl` check that key and script paths return 404 on every domain.
 
@@ -273,6 +274,13 @@ Only works after deploy:
   (`pq_trust.peers[host].kids`, the badge's `kids`, or a TOFU pin store), as the demo buyer does.
   Without a pin, anyone who can serve files on the host, or impersonate it with a forged TLS
   certificate, can sign a fresh card with new keys; the verifier then says `warn`, not `allow`.
+- An older signed version of a site still verifies until it expires (90 days at most). A pin store
+  remembers the newest issue date it has seen and refuses older cards; a caller that pins keys in
+  its manifest can set `pq_trust.peers[host].min_created`.
+- The card hashes the manifest and network files only. `links.json`, tool bundles and action bridges
+  are not covered.
+- `npm run eval:attacks` runs our own 41 attack cases and 16 honest sites. Method and gaps:
+  `eval/README.md`.
 - Key rotation has no revocation. Someone holding a leaked old key can hand over to a key of
   their own (a fork). Verifiers that still pin the old kid accept it while the handover is inside
   its `notAfter` window (30 days by default, 90 at most); pin stores ratchet to the new kid as soon
